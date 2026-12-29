@@ -92,7 +92,7 @@ fun HomeScreen(onOpenCharacter: (String) -> Unit, onOpenChat: (String) -> Unit, 
     LazyColumn(contentPadding = PaddingValues(16.dp), modifier = Modifier.fillMaxSize()) {
         if (banner != null) item(key = "banner") { banner() }
         item {
-            Text("OLChat S", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("OLChat", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text("Free character chat — no limits, no subscriptions.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
