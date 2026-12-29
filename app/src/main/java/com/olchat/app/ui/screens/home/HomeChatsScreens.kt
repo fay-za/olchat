@@ -124,10 +124,6 @@ fun HomeScreen(
     var tab by rememberSaveable { mutableIntStateOf(2) }
     Column(Modifier.fillMaxSize()) {
         if (banner != null) Box(Modifier.padding(horizontal = 16.dp)) { banner() }
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Text("OLChat", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Free character chat — no limits, no subscriptions.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 8.dp)) {
             listOf("Characters", "Favorites", "Discover").forEachIndexed { i, title ->
                 Tab(
