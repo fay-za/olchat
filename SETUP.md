@@ -205,8 +205,19 @@ public servers).
    ```
 
    The Apache snippet proxies `/olchat-api` to `http://127.0.0.1:8787/olchat-api` **without stripping the
-   prefix** (the prefix is part of every API route). If your site uses rewrite rules, make sure they don't
-   touch `/olchat-api`.
+   prefix** (the prefix is part of every API route) and `/olchat` to the same service for the web client. If your
+   site uses rewrite rules, make sure they don't touch `/olchat-api` or `/olchat`.
+
+   **Web client (PWA):** the built files ship in `server/public/` — nothing extra to install. After copying the
+   `server/` folder and reloading Apache, open `https://YOUR-DOMAIN/olchat/` in a browser (or install it via the
+   browser's “Install app” / “Add to Home screen” menu). If Apache still has the old snippet without the `/olchat`
+   rule, use `https://YOUR-DOMAIN/olchat-api/web/` in the meantime. Sign in with the same account as the Android
+   app; characters, chats, personas, scenarios, friends and shared groups sync through `/sync/push` and `/sync/pull`.
+   Replies are generated through the server's AI proxy with the provider key you enter under **Settings → AI
+   providers** in the web app; that key is stored only in the browser and sent with each request (never in the
+   database, never synced to the phone). For Ollama, leave the base URL empty if Ollama runs on the server host, or
+   enter a reachable `http://` LAN address. The web app is a small PWA: it opens offline (shell cached) and syncs
+   when back online.
 
 6. **Verify**:
 
@@ -217,14 +228,15 @@ public servers).
    journalctl -u olchat-api -f                                   # logs
    ```
 
-   Interactive API documentation is served at `https://YOUR-DOMAIN/olchat-api/docs`.
+   Interactive API documentation is served at `https://YOUR-DOMAIN/olchat-api/docs`. The web client is at
+   `https://YOUR-DOMAIN/olchat/` (fallback `https://YOUR-DOMAIN/olchat-api/web/`).
 
 7. **First account and admin**: register in the app (Settings → Account → Create account). To make an account
    an administrator, run `UPDATE users SET is_admin = 1 WHERE username = 'yourname';` in MySQL — admins can
    disable users and remove public characters/comments through the admin API (there is no admin web UI).
 
-8. **Updating** the server: replace the folder contents (keep `.env`), run `npm ci --omit=dev`, `npm run migrate`,
-   then `systemctl restart olchat-api`. **Rollback**: deploy the previous folder version and restart; migrations
+8. **Updating** the server: replace the folder contents (keep `.env`; 0.13.0 also ships the web build in `server/public/` and the AI proxy in `server/src/ai.js`), run `npm ci --omit=dev`, `npm run migrate`,
+   update the Apache conf if it changed (0.13.0 adds the `/olchat` proxy rule), then `systemctl restart olchat-api`. **Rollback**: deploy the previous folder version and restart; migrations
    are additive, so old data keeps working. **Backups**: `mysqldump --single-transaction olchat > olchat-$(date +%F).sql`
    on a schedule; no user files live on disk.
 
@@ -311,3 +323,8 @@ not updated after sharing; leaving a shared group is API-only for now (the owner
 | Friend invite says "You can only invite your friends" | Friendships must be mutual first: Settings → Friends → add each other, then invite again from the group chat menu. |
 | A shared group chat doesn't update on my friend's phone | Both apps must be signed in to the same server, and the chat has to be open (it syncs every few seconds while visible). Check the invite was accepted and the server was updated to the 0.12.0 release (`npm run migrate`). |
 | My own published character is missing from Discover | That's intentional: published copies are hidden from their author, who keeps using the local character. Other accounts still see it. |
+| Web app returns 404 at `/olchat/` | Apache isn't proxying `/olchat` yet: update `/etc/apache2/conf-available/olchat-api.conf` from `deploy/apache-olchat-api.conf`, run `apache2ctl configtest && systemctl reload apache2`. Or open `https://YOUR-DOMAIN/olchat-api/web/` right away. |
+| Web client says it can't reach the server / 502 on AI chat | Check the server was updated and restarted (`/olchat-api/health`), the server address in Settings → Server & sync includes `/olchat-api`, and `journalctl -u olchat-api -n 50` for proxy errors. |
+| Web AI reply says the key was rejected or no models are listed | Open Settings → AI providers in the web app, re-enter the provider key, and use “Fetch models” to pick a valid model. Keys are per-browser (not copied from the phone); Ollama runs on the server host unless you give a reachable address. |
+| Web app still looks like an old version after updating the server | Reload once; if the service worker cached the shell, clear site data for the domain or open in a private window. |
+| Web shared group chat doesn't update | The chat must be open in both clients (it polls every few seconds), both accounts must be on the same server, and the invite must be accepted under Friends → Group chat invitations. |

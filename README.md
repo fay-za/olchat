@@ -20,6 +20,9 @@ cooldowns or waiting rooms.
 - Update notice: checks the latest GitHub release on start, shows a dismissible banner with a link to it, and offers a manual check under Settings → General → Updates.
 - Friends (mutual, by username) and shared group chats: invite friends from a group chat; everyone sees the same
   characters, messages and AI replies while the chat is open on their device.
+- Web version (installable PWA) served by your OLChat server at `https://YOUR-DOMAIN/olchat/`: sign in with the same
+  account, chat with streaming replies, manage characters/personas/scenarios, Discover, friends and shared group chats.
+  AI calls go through a small server-side proxy using your own provider key (kept only in the browser).
 
 See [SETUP.md](SETUP.md) for step-by-step build, Ollama, cloud provider and troubleshooting instructions.
 Developer notes (commands, toolchain, architecture decisions, test inventory) are in [NOTES.md](NOTES.md).
@@ -32,6 +35,17 @@ Quick build (JDK 17 + Android SDK required):
 ./gradlew lintDebug
 ```
 
-Status: milestones 1–11 plus the 0.12.0 social release are implemented on `main` (version 0.12.0). The self-hosted server lives
-in [server/](server/README.md) (Node.js + Fastify + MySQL). OLChat is free: no paywalls, subscriptions, message
-limits, cooldowns or waiting rooms anywhere in the app or server.
+Web client (React + Vite PWA in [web/](web), already built into `server/public`):
+
+```bash
+cd web
+npm ci
+npm test          # node:test unit tests (prompt builder, sync merge, shared chats, ...)
+npm run build     # rebuilds server/public (served at /olchat/ and /olchat-api/web/)
+npm run dev       # Vite dev server; proxies /olchat-api to http://127.0.0.1:8787
+```
+
+Status: milestones 1–11 plus the 0.12.x releases (friends, shared group chats, swipe animation, update notice, publish
+recovery) are implemented on `main` (Android version 0.13.0; the web client and AI proxy shipped in 0.13.0). The self-hosted server lives in
+[server/](server/README.md) (Node.js + Fastify + MySQL) and now also serves the web client and its AI proxy. OLChat is
+free: no paywalls, subscriptions, message limits, cooldowns or waiting rooms anywhere in the app, web client or server.

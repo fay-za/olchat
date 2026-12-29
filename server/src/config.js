@@ -1,4 +1,8 @@
 // Configuration is read from environment variables only — no credentials are hardcoded.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function toInt(value, fallback) {
   const n = Number.parseInt(value ?? '', 10);
@@ -63,5 +67,11 @@ export function loadConfig(env = process.env) {
     },
     bodyLimit: toInt(env.BODY_LIMIT_BYTES, 6 * 1024 * 1024),
     bcryptRounds: toInt(env.BCRYPT_ROUNDS, 10),
+    // Web client (built files in server/public). Served at /olchat/ and at `${basePath}/web/` (always proxied).
+    web: {
+      enabled: !['0', 'false', 'no', 'off'].includes(String(env.OLCHAT_WEB_ENABLED ?? 'true').toLowerCase()),
+      dir: env.OLCHAT_WEB_DIR ? path.resolve(env.OLCHAT_WEB_DIR) : path.join(SERVER_ROOT, 'public'),
+      basePath: normalizeBasePath(env.OLCHAT_WEB_BASE ?? '/olchat'),
+    },
   };
 }

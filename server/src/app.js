@@ -2,6 +2,10 @@ import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import fastifyStatic from '@fastify/static';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseChatRequest, streamChatEvents, fetchModels } from './ai.js';
 import {
   HttpError, badRequest, unauthorized, forbidden, notFound, newId, nowMs, hashPassword, verifyPassword,
   signAccessToken, verifyAccessToken, newRefreshToken, refreshTokenHash, validateUsername, validatePassword, validateEmail,
@@ -23,6 +27,16 @@ export async function buildApp({ config, repository, logger = false }) {
   await app.register(rateLimit, { global: true, max: config.rateLimit.globalMax, timeWindow: '1 minute' });
   await app.register(swaggerUi, { routePrefix: `${prefix}/docs`, staticCSP: true });
 
+  // ---------- web client (PWA built into server/public) ----------
+  const webBase = config.web?.basePath ?? '/olchat';
+  const webDir = config.web?.dir;
+  const serveWeb = !!(config.web?.enabled !== false && webDir && fs.existsSync(path.join(webDir, 'index.html')));
+  if (serveWeb) {
+    // Canonical URL /olchat/ plus a zero-Apache-change fallback under the API prefix (/olchat-api/web/).
+    await app.register(fastifyStatic, { root: webDir, prefix: `${webBase || ''}/` });
+    await app.register(fastifyStatic, { root: webDir, prefix: `${prefix}/web/`, decorateReply: false });
+  }
+
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof HttpError) return reply.code(err.status).send({ error: { code: err.code, message: err.message } });
     if (err.statusCode === 413 || err.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.code(413).send({ error: { code: 'payload_too_large', message: 'Request body is too large.' } });
@@ -32,7 +46,14 @@ export async function buildApp({ config, repository, logger = false }) {
     if (logger) req.log.error(err);
     return reply.code(500).send({ error: { code: 'internal', message: 'Something went wrong on the server.' } });
   });
-  app.setNotFoundHandler((req, reply) => reply.code(404).send({ error: { code: 'not_found', message: 'No such endpoint.' } }));
+  app.setNotFoundHandler((req, reply) => {
+    if (serveWeb && req.method === 'GET') {
+      const pathname = req.url.split('?')[0];
+      const webPaths = [`${webBase}/`, `${prefix}/web/`];
+      if (webPaths.some((p) => pathname.startsWith(p)) && !path.extname(pathname)) return reply.sendFile('index.html');
+    }
+    return reply.code(404).send({ error: { code: 'not_found', message: 'No such endpoint.' } });
+  });
 
   // ---------- helpers ----------
   const publicUser = (u) => ({ id: u.id, username: u.username, email: u.email ?? null, isAdmin: !!u.isAdmin, createdAt: u.createdAt });
@@ -699,9 +720,47 @@ export async function buildApp({ config, repository, logger = false }) {
       await repository.softDeleteComment(c.id, nowMs());
       return reply.code(204).send();
     }, { schema: { tags: ['admin'], summary: 'Delete any comment' } });
+    // ================= AI PROXY (web client) =================
+    // The browser sends the user's own provider settings + key with every call. The key is used only for that
+    // request (forwarded to the provider), never stored or logged by the server.
+    rPost('/ai/chat', { preHandler: auth }, async (req, reply) => {
+      const parsed = parseChatRequest(req.body);
+      reply.hijack();
+      const res = reply.raw;
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      const controller = new AbortController();
+      const onClose = () => { if (!res.writableEnded) controller.abort(); };
+      res.on('close', onClose);
+      const send = (ev) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`); };
+      try {
+        for await (const ev of streamChatEvents(parsed, controller.signal)) send(ev);
+      } catch (e) {
+        if (!(e instanceof HttpError)) req.log.error(e);
+        send({
+          type: 'error', kind: e instanceof HttpError ? e.code : 'server',
+          status: e instanceof HttpError ? e.status : 500,
+          message: e instanceof HttpError ? e.message : 'Something went wrong on the server.',
+        });
+      } finally {
+        res.off('close', onClose);
+        if (!res.writableEnded) res.end();
+      }
+    }, { schema: { tags: ['ai'], summary: 'Stream a chat completion from the user\'s AI provider as server-sent events (web client)' } });
+    rPost('/ai/models', { preHandler: auth }, async (req) => ({ items: await fetchModels(req.body) }),
+      { schema: { tags: ['ai'], summary: 'List models available from the user\'s AI provider' } });
   };
 
   await api(app);
+
+  if (serveWeb) {
+    if (webBase) app.get(webBase, (req, reply) => reply.redirect(`${webBase}/`));
+    app.get(`${prefix}/web`, (req, reply) => reply.redirect(`${prefix}/web/`));
+  }
 
   return app;
 }

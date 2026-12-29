@@ -99,7 +99,8 @@ OLChat/
     ui/                               (screens, components, theme, navigation) — see below
   app/src/test/java/com/olchat/app/   JVM unit tests
   app/src/androidTest/java/...        Compose UI tests (not runnable here, flagged)
-  server/                             backend (milestone 8, not started)
+  server/                             Node.js + Fastify API + AI proxy (ai.js) + built web client (server/public)
+  web/                                React 18 + Vite 6 PWA source (npm ci, npm test, npm run build → server/public)
 ```
 
 ## Data / architecture decisions
@@ -170,6 +171,54 @@ OLChat/
   contrast color of `userBubble`). Appearance settings (themeId, dynamicColor, corner radius, bubble opacity,
   font size, message spacing, show avatars) live in DataStore. Contrast warnings use WCAG ratio < 3.0 (advisory).
   Dynamic color (Material You, API 31+) injects `DynamicPalette` derived from the system scheme.
+
+## Web client (web/) and AI proxy
+
+- **Stack**: React 18 + Vite 6, plain JS (no router/state library; tab state + DataStore subscription via
+  `useSyncExternalStore`). Built files are committed in `server/public/` so a server deployment needs no Node build
+  step (`cd web && npm ci && npm run build` only after changing the frontend; `npm run dev` proxies `/olchat-api` to
+  `http://127.0.0.1:8787`).
+- **Data**: `web/src/lib/store.js` (`DataStore`) stores the same rows as the Android Room/sync model
+  (`characters`, `personas`, `scenarios`, `chats`, `messages`, `pinnedMemories`, `chatScenarioStates`) in
+  IndexedDB (`idb.js`, localStorage fallback; keyed per account id), marks dirty rows, auto-syncs 1.2 s after local
+  edits, every 20 s while visible and on `online`; `sync/push` then `sync/pull` using the pure LWW merge in
+  `sync.js` (local-only fields preserved: chat `sharedGroupId`, message `senderName/synced/sharedSeq`, character
+  `card.local` and `card.avatarData`). So web edits appear on the phone and vice versa.
+- **Prompting** (`prompt.js`) mirrors Android's `PromptBuilder` section order/format rule/group notes and scenario
+  director text; `buildChatHistory` prefixes group speakers and other shared-group senders. Missing features vs
+  Android: no scenario auto-judge (manual “Mark beat done” updates `chatScenarioStates`), no summary auto-generation
+  (edit `summaryText` manually), no rewinds/branches, no AI-assisted creation, no voice/TTS, no themes/wallpaper
+  editor, no card import/export, no admin UI.
+- **AI proxy** (`server/src/ai.js` + routes `POST /ai/chat`, `POST /ai/models` under the API prefix): auth required;
+  the browser sends its own provider config + key per request (config lives in browser `localStorage`, never synced
+  or stored server-side; keys are not echoed in upstream errors). `/ai/chat` forwards to OpenAI/Anthropic/Ollama/
+  OpenAI-compatible, normalizes SSE/NDJSON to `{type:'delta',text}`, `{type:'done'}` or `{type:'error',kind,status,
+  message}` events. `baseUrl` allows https anywhere, plain http only for loopback/private/LAN hosts (Ollama default
+  `http://127.0.0.1:11434` is the server host). No TTS proxy (voice is out of scope for the web v1).
+- **Static hosting** (`server/src/app.js` + `config.web`): `@fastify/static` serves `server/public` at `/olchat/` and
+  at `<basePath>/web/` (zero-Apache-change fallback); unknown non-file paths under those prefixes fall back to
+  `index.html` (SPA), `/olchat` and `<basePath>/web` redirect to trailing slash, API 404s stay JSON.
+  `deploy/apache-olchat-api.conf` now proxies `/olchat` too and uses a 300 s timeout for `/olchat-api` streaming.
+  Env: `OLCHAT_WEB_ENABLED` (default true), `OLCHAT_WEB_BASE` (`/olchat`), `OLCHAT_WEB_DIR` (`server/public`).
+- **Logo/branding**: the web client uses the Android launcher icon — deep purple → near-black → teal gradient with
+  the white elliptical ring mark (`web/public/icon.svg`, rasterized `icon-192.png`/`icon-512.png` with rsvg-convert)
+  in the header, login card, favicon, manifest and loading splash. PWA: `manifest.webmanifest` + `sw.js` (shell and
+  hashed assets cached; never intercepts `/olchat-api/` calls except `/web/assets/`; offline navigation falls back to
+  the cached shell for `/olchat/`).
+- **Shared group chats on web** (`shared.js`, `ChatScreen`, `FriendsScreen`, `ChatModals`): same protocol as
+  Android — share group chat (`POST /groups` with chat id), invite mutual friends, accept/decline invitations and
+  import roster characters by id + mirror chat id + messages, 4 s polling while the chat is open, outbox for
+  unsent messages (`synced=false`) flushed on poll, owner leaving closes the group; server groups list with Open /
+  Invite / Leave on Friends. Regenerated alternates in shared chats are local-only (server messages are immutable).
+- **Published avatars on web**: pictures are compressed in the browser canvas (`image.js`) to ≤16 KB JPEG data URL
+  stored in `card.local.avatarData` and sent as `avatarUrl` on publish; importing copies `card.avatarData` locally.
+  Publishing uses `PUT /characters/:id` and falls back to `POST /characters` on 404, like Android 0.12.2.
+- **Smoke-tested in headless Firefox** against a local mock-mode server with seeded data: login screen, chat list,
+  chat screen (greeting/messages/alternates), chat settings modal, group-share → invite modal, Discover feed +
+  character detail modal, Friends (incoming request), Characters, Settings, and a full streaming reply through the
+  AI proxy to a local mock OpenAI-compatible upstream (message + reply then appeared in `/sync/pull`). Test scripts
+  and screenshots were throwaway files in `/tmp/opencode`, not committed. Still not tested on a real phone browser
+  or against real providers/MySQL.
 
 ## Tests (JVM unit tests — all passing: `./gradlew testDebugUnitTest`)
 
@@ -314,8 +363,8 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   release shows again); Settings → General → Updates has `UpdateCheckRow` (manual check, "You're on the latest version"
   or link button).
 - [x] M11 polish/final docs: README, SETUP (server deployment, speech-to-text/voice calls, troubleshooting),
-  NOTES, version `0.12.2` (versionCode 17), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
-  integration test skipped here).
+  NOTES, version `0.13.0` (versionCode 18), lint clean, 148 JVM unit tests; server 20 pass + 1 optional MySQL
+  integration test skipped; web 10 node:test tests; headless-Firefox smoke screenshots of the web UI.
 
 ## Known limitations / not verified here
 
@@ -386,7 +435,16 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   the same group/characters by id. The server `002_social.sql` migration and new routes are covered by the in-memory
   server tests, not executed against MySQL here.
 - Error banner on the character profile is reused for publish notices (shown in error colour).
-- Version: `versionCode 17`, `versionName "0.12.2"` adds publish recovery after a vanished public copy on top of 0.12.1 (swipe direction fix, in-app update notice, friends (mutual), shared group chats with friend invitations, animated swipe-to-next-answer, hidden own published copies in Discover, Chat opening the latest chat, and the 0.11.x fixes.
+- **Web client limitations**: browser-local AI configs/keys are not synced between browsers; the server sees each
+  AI key transiently while proxying that request; Ollama reachable by the server host (or a LAN URL); shared-group
+  limitations mirror Android (open-chat polling only, immutable server messages, snapshot roster, owner leaving
+  closes the group); PWA offline shell works only from the canonical `/olchat/` path (the `/olchat-api/web/` fallback
+  is network-only); no admin UI. Server AI proxy/static tests are in `server/test/ai.test.js`; web pure-logic tests
+  (prompt, sync merge, scenario state, API client refresh/SSE, DataStore sync, shared groups) are in
+  `web/test/pure.test.mjs` (10 tests, `cd web && npm test`). Server `npm test`: 20 pass, 1 optional MySQL test
+  skipped. Android tests (148 JVM tests at 0.13.0).
+- Version: `versionCode 18`, `versionName "0.13.0"` — Android code unchanged since 0.12.2 (the version bump announces the web release through the in-app update notice); 0.13.0 adds the web client (PWA at `/olchat/`, same-account sync, streaming chat, library, Discover, friends, shared groups) + stateless AI proxy + static hosting in `server/` + `web/`. Previous: 0.12.2 publish recovery after a vanished public copy, 0.12.1 swipe exit direction fix + in-app update notice, 0.12.0 friends (mutual), shared group chats with friend invitations, animated swipe-to-next-answer, hidden own published copies in Discover, Chat opening the latest chat, and the 0.11.x fixes.
+- **Server redeploy needed for 0.13.0**: copy `server/` (includes `public/` web build + `ai.js` + updated `app.js`/`config.js`), `npm ci --omit=dev`, update Apache conf (now proxies `/olchat`, 300 s API timeout), `npm run migrate` (no new migration; idempotent), `systemctl restart olchat-api`; verify `/olchat/` and `/olchat-api/health`. Fallback web URL without the Apache change: `/olchat-api/web/`.
 
 ## Notes for the next session
 

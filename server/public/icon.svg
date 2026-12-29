@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <!-- OLChat app logo: the launcher icon's gradient (deep purple -> near-black -> deep blue/teal) with the white ring mark. -->
+  <defs>
+    <linearGradient id="olchat-bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2B0B46"/>
+      <stop offset="0.30" stop-color="#150B2A"/>
+      <stop offset="0.55" stop-color="#090B14"/>
+      <stop offset="0.80" stop-color="#0A1C42"/>
+      <stop offset="1" stop-color="#0C3550"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" fill="url(#olchat-bg)"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M32.4,54 a21.6,9.2 0 1,0 43.2,0 a21.6,9.2 0 1,0 -43.2,0 Z M38.16,54 a15.84,4.96 0 1,1 31.68,0 a15.84,4.96 0 1,1 -31.68,0 Z"/>
+</svg>
