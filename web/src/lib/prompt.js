@@ -12,22 +12,43 @@ export function parsePronouns(value) {
   return hit ? { subject: hit[0], possessive: hit[1] } : { subject: null, possessive: null };
 }
 
+const TITLES = new Set([
+  'dr', 'dr.', 'mr', 'mr.', 'mrs', 'mrs.', 'ms', 'ms.', 'prof', 'prof.', 'professor',
+  'sir', 'lady', 'lord', 'captain', 'capt.', 'king', 'queen', 'prince', 'princess',
+]);
+
+/** Preferred short name: first name, skipping a leading title ("Dr. Mira Vane" -> "Mira", "Professor Wren" -> "Wren"). */
+export function shortName(name) {
+  const clean = String(name ?? '').trim();
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return clean;
+  const idx = TITLES.has(parts[0].toLowerCase()) ? 1 : 0;
+  return String(parts[idx] ?? parts[0]).replace(/[,;:]+$/, '');
+}
+
 export function formatRuleText(name, pronouns, otherParticipants = []) {
   const p = parsePronouns(pronouns);
-  const possessive = p.possessive || `${name}'s`;
-  const subject = (p.subject || name).replace(/^./, (c) => c.toUpperCase());
+  const short = shortName(name) || String(name ?? '').trim();
+  const possessive = p.possessive || 'a';
+  const rawSubject = p.subject || short;
+  const subject = rawSubject.replace(/^./, (c) => c.toUpperCase());
+  const steps = rawSubject.toLowerCase() === 'they' ? 'step' : 'steps';
+  const nameNote = short.toLowerCase() !== String(name ?? '').trim().toLowerCase()
+    ? `Names: ${name} can be called just "${short}" (first name); there is no need to repeat the full name in every action — "${short}" or pronouns are fine once it is clear who is acting.`
+    : `Names: using "${short}" or pronouns instead of repeating the name in every action is fine, as long as it stays clear who is acting.`;
   const pronounNote = p.subject
-    ? `Pronouns for ${name} (${String(pronouns).trim()}): use them (or ${name}'s name) for ${name} in actions.`
-    : `No pronouns are set for ${name}, so always use ${name}'s name instead of pronouns.`;
+    ? `Pronouns for ${name} (${String(pronouns).trim()}): use them naturally (e.g. "${short} picks up ${p.possessive} pen") or use the name "${short}" — whichever reads better.`
+    : `Pronouns: none are set for ${name}. Using "${short}" is always fine; you may also use pronouns that fit the character's description, as long as you keep them consistent.`;
   const groupNote = otherParticipants.length
     ? `\n- This is a group chat. Each speaking character follows this format with their own name and pronouns; in your replies it applies to ${name}, who is the one speaking.`
     : '';
   return [
     'MESSAGE FORMAT RULE — follow it silently in every reply, and never mention, quote or explain it.',
-    `- Actions are wrapped in asterisks and written in the THIRD person, narrating ${name} by name or pronouns: *${name} tilts ${possessive} head and smiles softly.* Never write an action in first person (not *I ...*).`,
+    `- Actions are wrapped in asterisks and written in the THIRD person: *${short} picks up ${possessive} pen and smiles softly.* Never write an action in first person (not *I ...*), and never use second person for ${name}'s own behaviour.`,
     `- Dialogue is wrapped in double quotes and written in the FIRST person, as ${name} speaking: "I missed you more than I expected." Every spoken sentence must be inside quotes, with no unquoted speech.`,
     '- Keep the same tense throughout; present tense by default.',
-    `- Example: *${name} tilts ${possessive} head and smiles softly.* "I missed you more than I expected." *${subject} steps closer.*`,
+    `- Example: *${short} picks up ${possessive} pen and smiles softly.* "I missed you more than I expected." *${subject} ${steps} closer.*`,
+    `- ${nameNote}`,
     `- ${pronounNote}${groupNote}`,
     '- This rule overrides any conflicting style in the character description, greeting, example dialogue or scenario text. Do not rewrite or comment on stored text; simply write your replies this way.',
   ].join('\n');
@@ -38,9 +59,10 @@ function characterSection({ character, others = [] }) {
   const p = parsePronouns(c.pronouns);
   const lines = [];
   lines.push(`You are ${c.name}. Always stay in character as ${c.name}; never break character or speak for the user.`);
+  const short = shortName(c.name) || c.name;
   lines.push(p.subject
-    ? `${c.name}'s pronouns: ${String(c.pronouns).trim()}. Use them (or ${c.name}'s name) when narrating ${c.name}.`
-    : `${c.name}'s pronouns: none set — use ${c.name}'s name instead of pronouns when narrating ${c.name}.`);
+    ? `${c.name}'s pronouns: ${String(c.pronouns).trim()}. Use them (or ${short}) when narrating ${c.name}.`
+    : `${c.name}'s pronouns: none set — use ${short} (or pronouns that fit the character) when narrating ${c.name}.`);
   if ((c.description || '').trim()) lines.push(`\n${c.name}'s description:\n${c.description.trim()}`);
   if ((c.personality || '').trim()) lines.push(`\n${c.name}'s personality:\n${c.personality.trim()}`);
   if ((c.scenarioText || '').trim()) lines.push(`\nScenario / setting:\n${c.scenarioText.trim()}`);

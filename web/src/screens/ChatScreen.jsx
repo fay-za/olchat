@@ -46,8 +46,9 @@ export default function ChatScreen({ app, chatId }) {
     if (speakerId && !chatCharacters.some((c) => c.id === speakerId)) setSpeakerId(chatCharacters[0]?.id || '');
   }, [chatCharacters, speakerId]);
 
+  // Always ease down to the bottom while a reply is streamed or revealed, even if the user scrolled up.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ block: 'end' });
+    messagesEndRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
   }, [messages.length, stream?.text, stream?.characterId, replyError]);
 
   // Abort an in-flight generation when leaving the chat (the partial answer is still saved by generateReply).

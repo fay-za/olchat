@@ -53,8 +53,9 @@ export function loadConfig(env = process.env) {
     jwt: {
       accessSecret,
       refreshSecret,
-      accessTtlSec: toInt(env.ACCESS_TOKEN_TTL_SECONDS, 900),
-      refreshTtlSec: toInt(env.REFRESH_TOKEN_TTL_SECONDS, 60 * 60 * 24 * 30),
+      // Long-lived by default so users are not signed out too quickly; clients still refresh access tokens on 401.
+      accessTtlSec: toInt(env.ACCESS_TOKEN_TTL_SECONDS, 60 * 60 * 24 * 7),
+      refreshTtlSec: toInt(env.REFRESH_TOKEN_TTL_SECONDS, 60 * 60 * 24 * 90),
     },
     registration: {
       enabled: toBool(env.REGISTRATION_ENABLED, true),

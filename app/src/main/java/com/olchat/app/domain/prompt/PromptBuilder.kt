@@ -50,24 +50,50 @@ data class PronounSet(val subject: String?, val possessive: String?) {
 
 /** The message-format rule of section 6.2, shared by chat prompts, AI-assisted creation and the scenario director. */
 object FormatRule {
+    private val titles = setOf(
+        "dr", "dr.", "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "prof", "prof.", "professor",
+        "sir", "lady", "lord", "captain", "capt.", "king", "queen", "prince", "princess",
+    )
+
+    /**
+     * Preferred short name for prompts: the first name, skipping a leading title
+     * ("Mira Nightshade" -> "Mira", "Dr. Mira Vane" -> "Mira", "Professor Wren" -> "Wren").
+     */
+    fun shortName(name: String): String {
+        val clean = name.trim()
+        val parts = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (parts.size <= 1) return clean
+        val idx = if (parts[0].lowercase() in titles) 1 else 0
+        return parts.getOrElse(idx) { parts[0] }.trimEnd(',', ';', ':')
+    }
+
     fun text(name: String, pronouns: String?, otherParticipants: List<String> = emptyList()): String {
         val p = PronounSet.parse(pronouns)
-        val possessive = p.possessive ?: "$name's"
-        val subject = (p.subject ?: name).replaceFirstChar { it.uppercaseChar() }
-        val pronounNote = if (p.specified) {
-            "Pronouns for $name (${pronouns?.trim()}): use them (or $name's name) for $name in actions."
+        val short = shortName(name).ifBlank { name.trim() }
+        val possessiveText = p.possessive ?: "a"
+        val rawSubject = p.subject ?: short
+        val subject = rawSubject.replaceFirstChar { it.uppercaseChar() }
+        val steps = if (rawSubject.lowercase() == "they") "step" else "steps"
+        val nameNote = if (!short.equals(name.trim(), ignoreCase = true)) {
+            "Names: $name can be called just \"$short\" (first name); there is no need to repeat the full name in every action — \"$short\" or pronouns are fine once it is clear who is acting."
         } else {
-            "No pronouns are set for $name, so always use $name's name instead of pronouns."
+            "Names: using \"$short\" or pronouns instead of repeating the name in every action is fine, as long as it stays clear who is acting."
+        }
+        val pronounNote = if (p.specified) {
+            "Pronouns for $name (${pronouns?.trim()}): use them naturally (e.g. \"$short picks up ${p.possessive} pen\") or use the name \"$short\" — whichever reads better."
+        } else {
+            "Pronouns: none are set for $name. Using \"$short\" is always fine; you may also use pronouns that fit the character's description, as long as you keep them consistent."
         }
         val groupNote = if (otherParticipants.isNotEmpty()) {
             "\n- This is a group chat. Each speaking character follows this format with their own name and pronouns; in your replies it applies to $name, who is the one speaking."
         } else ""
         return buildString {
             append("MESSAGE FORMAT RULE — follow it silently in every reply, and never mention, quote or explain it.\n")
-            append("- Actions are wrapped in asterisks and written in the THIRD person, narrating $name by name or pronouns: *$name tilts $possessive head and smiles softly.* Never write an action in first person (not *I smile*), and never use second person for $name's own behaviour.\n")
+            append("- Actions are wrapped in asterisks and written in the THIRD person: *$short picks up $possessiveText pen and smiles softly.* Never write an action in first person (not *I smile*), and never use second person for $name's own behaviour.\n")
             append("- Dialogue is wrapped in double quotes and written in the FIRST person, as $name speaking: \"I missed you more than I expected.\" Every spoken sentence must be inside quotes, with no unquoted speech.\n")
             append("- Keep the same tense throughout; present tense by default.\n")
-            append("- Example: *$name tilts $possessive head and smiles softly.* \"I missed you more than I expected.\" *$subject steps closer.*\n")
+            append("- Example: *$short picks up $possessiveText pen and smiles softly.* \"I missed you more than I expected.\" *$subject $steps closer.*\n")
+            append("- $nameNote\n")
             append("- $pronounNote$groupNote\n")
             append("- This rule overrides any conflicting style in the character description, greeting, example dialogue or scenario text. Do not rewrite or comment on stored text; simply write your replies this way.")
         }
@@ -122,8 +148,9 @@ object PromptBuilder {
         return buildString {
             append("You are ${c.name}. Always stay in character as ${c.name}; never break character or speak for the user.\n")
             val p = PronounSet.parse(c.pronouns)
-            if (p.specified) append("${c.name}'s pronouns: ${c.pronouns.trim()}. Use them (or ${c.name}'s name) when narrating ${c.name}.\n")
-            else append("${c.name}'s pronouns: none set — use ${c.name}'s name instead of pronouns when narrating ${c.name}.\n")
+            val short = FormatRule.shortName(c.name).ifBlank { c.name }
+            if (p.specified) append("${c.name}'s pronouns: ${c.pronouns.trim()}. Use them (or ${short}) when narrating ${c.name}.\n")
+            else append("${c.name}'s pronouns: none set — use ${short} (or pronouns that fit the character) when narrating ${c.name}.\n")
             if (c.description.isNotBlank()) append("\n${c.name}'s description:\n${c.description.trim()}\n")
             if (c.personality.isNotBlank()) append("\n${c.name}'s personality:\n${c.personality.trim()}\n")
             if (c.scenarioText.isNotBlank()) append("\nScenario / setting:\n${c.scenarioText.trim()}\n")

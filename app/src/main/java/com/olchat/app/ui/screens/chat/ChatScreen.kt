@@ -54,7 +54,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -80,6 +79,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
@@ -199,18 +201,28 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
         vm.clearInfo()
     }
 
-    val atBottom by remember { derivedStateOf { val info = listState.layoutInfo; info.totalItemsCount == 0 || (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 1 } }
-    LaunchedEffect(messages.size, generation.isGenerating) {
-        val count = listState.layoutInfo.totalItemsCount
-        if (atBottom && count > 0) listState.animateScrollToItem(count - 1)
-    }
-    LaunchedEffect(reveal?.messageId) {
-        if (reveal != null) {
-            val follow = atBottom
-            snapshotFlow { revealWords }.collect {
-                val count = listState.layoutInfo.totalItemsCount
-                if (follow && count > 0) listState.scrollToItem(count - 1)
-            }
+    // Always follow new content — new messages, streaming text and instant reveal — even if the user scrolled up.
+    // The signal changes when an item is added, when the newest bubble grows taller (a new wrapped line), when its
+    // text changes, when reveal advances, or when the viewport resizes; bursts of token updates are coalesced and
+    // the list eases down to the bottom (works for replies taller than the screen too).
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull { it.index == info.totalItemsCount - 1 }
+            val newest = messages.lastOrNull()
+            ChatScrollSignal(
+                totalItems = info.totalItemsCount,
+                lastItemSize = last?.size ?: 0,
+                viewportEnd = info.viewportEndOffset,
+                newestId = newest?.id.orEmpty(),
+                newestLength = newest?.selectedText?.length ?: 0,
+                revealId = reveal?.messageId.orEmpty(),
+                revealWords = revealWords,
+            )
+        }.distinctUntilChanged().collectLatest { signal ->
+            if (signal.totalItems == 0) return@collectLatest
+            delay(50)
+            listState.animateToBottomSmooth()
         }
     }
 

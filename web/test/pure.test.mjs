@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPrompt, buildChatHistory, formatRuleText, parsePronouns, aiPayload } from '../src/lib/prompt.js';
+import { buildPrompt, buildChatHistory, formatRuleText, parsePronouns, aiPayload, shortName } from '../src/lib/prompt.js';
 import { parseSseBuffer, sortMessages, completeCurrentMilestone, activeMilestone, normalizeProgress, scenarioInstruction, splitTags, chatDisplayTitle, messageText, stripLocalForPush } from '../src/lib/util.js';
 import { mergePull, mergeConflicts, buildPushPayload, emptyTables, pendingCount } from '../src/lib/sync.js';
 import { normalizeServerUrl, OLChatClient, ApiError } from '../src/lib/api.js';
@@ -22,8 +22,9 @@ test('prompt builder mirrors the Android section order and format rule', () => {
   let pos = -1;
   for (const piece of order) { const i = sys.indexOf(piece); assert.ok(i > pos, `expected "${piece}" after index ${pos} (got ${i})`); pos = i; }
   assert.ok(!sys.includes('undefined'));
-  assert.match(sys, /Mira tilts her head/);
+  assert.match(sys, /Mira picks up her pen/);
   assert.match(sys, /she\/her/);
+  assert.match(sys, /using "Mira" or pronouns instead of repeating the name/);
   // format rule off, no persona/pins/summary/scenario
   const bare = buildPrompt({ character, globalFormatRuleEnabled: false });
   assert.ok(!bare.systemPrompt.includes('MESSAGE FORMAT RULE'));
@@ -39,8 +40,19 @@ test('prompt builder mirrors the Android section order and format rule', () => {
   assert.match(group.systemPrompt, /This is a group chat/);
   assert.deepEqual(parsePronouns('they/them'), { subject: 'they', possessive: 'their' });
   assert.deepEqual(parsePronouns('none'), { subject: null, possessive: null });
-  assert.match(formatRuleText('Mira', ''), /always use Mira's name instead of pronouns/);
-  assert.match(formatRuleText('Mira', 'he/him'), /his head/);
+  assert.match(formatRuleText('Mira', ''), /Pronouns: none are set for Mira/);
+  assert.match(formatRuleText('Mira', ''), /you may also use pronouns that fit the character's description/);
+  assert.match(formatRuleText('Mira', ''), /\*Mira picks up a pen and smiles softly\.\*/);
+  assert.match(formatRuleText('Mira', 'he/him'), /picks up his pen/);
+  assert.match(formatRuleText('Mira', 'they/them'), /\*They step closer\.\*/);
+  const longName = formatRuleText('Mira Nightshade', 'she/her');
+  assert.match(longName, /\*Mira picks up her pen/);
+  assert.match(longName, /Mira Nightshade can be called just "Mira" \(first name\)/);
+  assert.ok(!longName.includes('*Mira Nightshade picks up'));
+  assert.equal(shortName('Mira Nightshade'), 'Mira');
+  assert.equal(shortName('Dr. Mira Vane'), 'Mira');
+  assert.equal(shortName('Professor Wren'), 'Wren');
+  assert.equal(shortName('Aria'), 'Aria');
 });
 
 test('chat history prefixes group speakers and other members of shared chats', () => {

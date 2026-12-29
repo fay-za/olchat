@@ -69,9 +69,10 @@ class PromptBuilderTest {
         val on = PromptBuilder.systemPrompt(PromptInput(character = mira))
         assertTrue(on.contains("MESSAGE FORMAT RULE"))
         assertTrue(on.contains("Mira (she/her)"))
-        assertTrue(on.contains("*Mira tilts her possessive".replace(" possessive", "'")) || on.contains("tilts her head"))
+        assertTrue(on.contains("*Mira picks up her pen"))
         assertTrue(on.contains("\"I missed you more than I expected.\""))
         assertTrue(on.contains("Never write an action in first person"))
+        assertTrue(on.contains("using \"Mira\" or pronouns instead of repeating the name"))
 
         // character override off wins over global on
         assertFalse(PromptBuilder.systemPrompt(PromptInput(character = mira.copy(formatRuleEnabled = false), globalFormatRuleEnabled = true)).contains("MESSAGE FORMAT RULE"))
@@ -83,15 +84,33 @@ class PromptBuilderTest {
 
     @Test fun pronounsAreIncludedOrNameIsUsedWhenMissing() {
         val he = FormatRule.text("Mira", "he/him")
-        assertTrue(he.contains("Mira (he/him)")); assertTrue(he.contains("his head")); assertTrue(he.contains("*He steps closer.*"))
+        assertTrue(he.contains("Mira (he/him)")); assertTrue(he.contains("picks up his pen")); assertTrue(he.contains("*He steps closer.*"))
         val they = FormatRule.text("Mira", "they/them")
-        assertTrue(they.contains("their head")); assertTrue(they.contains("*They steps closer.*"))
+        assertTrue(they.contains("picks up their pen")); assertTrue(they.contains("*They step closer.*"))
         val none = FormatRule.text("Mira", "none")
-        assertTrue(none.contains("always use Mira's name instead of pronouns"))
+        assertTrue(none.contains("Pronouns: none are set for Mira"))
+        assertTrue(none.contains("you may also use pronouns that fit the character's description"))
+        assertTrue(none.contains("*Mira picks up a pen and smiles softly.*"))
         assertTrue(none.contains("*Mira steps closer.*"))
         assertFalse(none.contains("she/her"))
         val blank = FormatRule.text("Mira", "")
-        assertTrue(blank.contains("always use Mira's name instead of pronouns"))
+        assertTrue(blank.contains("Pronouns: none are set for Mira"))
+    }
+
+    @Test fun formatRuleUsesShortNameAndAllowsPronouns() {
+        val rule = FormatRule.text("Mira Nightshade", "she/her")
+        assertTrue(rule.contains("*Mira picks up her pen and smiles softly.*"))
+        assertTrue(rule.contains("Mira Nightshade can be called just \"Mira\" (first name)"))
+        assertTrue(rule.contains("no need to repeat the full name"))
+        assertFalse(rule.contains("*Mira Nightshade picks up"))
+        val none = FormatRule.text("Mira Nightshade", "none")
+        assertTrue(none.contains("Using \"Mira\" is always fine"))
+        assertFalse(none.contains("*Mira Nightshade picks up"))
+        assertEquals("Mira", FormatRule.shortName("Mira Nightshade"))
+        assertEquals("Mira", FormatRule.shortName("Dr. Mira Vane"))
+        assertEquals("Wren", FormatRule.shortName("Professor Wren"))
+        assertEquals("Aria", FormatRule.shortName("Aria"))
+        assertEquals("Aria", FormatRule.shortName("  Aria  "))
     }
 
     @Test fun groupChatRuleIsPerSpeaker() {
