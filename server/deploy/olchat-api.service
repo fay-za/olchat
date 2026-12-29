@@ -1,0 +1,25 @@
+# /etc/systemd/system/olchat-api.service  (adjust User/WorkingDirectory/ExecStart paths if needed)
+[Unit]
+Description=OLChat API (Fastify + MySQL)
+After=network-online.target mysql.service mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=olchat
+Group=olchat
+WorkingDirectory=/opt/olchat/server
+EnvironmentFile=/etc/olchat/olchat-api.env
+ExecStart=/usr/bin/node src/server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/olchat/server
+# The API listens on loopback only; Apache serves https://spacegd.online/olchat-api.
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

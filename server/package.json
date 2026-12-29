@@ -1,0 +1,26 @@
+{
+  "name": "olchat-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "OLChat self-hosted character server: REST API in front of MySQL (Node.js + Fastify).",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "REPO_MODE=mock node src/server.js",
+    "migrate": "node src/migrate.js",
+    "test": "node --test test/",
+    "test:integration": "node --test test/integration.test.js"
+  },
+  "dependencies": {
+    "@fastify/rate-limit": "^10.3.0",
+    "@fastify/swagger": "^9.5.1",
+    "@fastify/swagger-ui": "^5.2.2",
+    "bcryptjs": "^3.0.2",
+    "fastify": "^5.3.0",
+    "jsonwebtoken": "^9.0.2",
+    "mysql2": "^3.14.0"
+  }
+}
