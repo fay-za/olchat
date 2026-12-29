@@ -171,6 +171,16 @@ object PromptTemplates {
 
     fun judgeSaysYes(reply: String): Boolean = reply.trimStart().uppercase().let { it.startsWith("YES") || it.startsWith("**YES") }
 
+    /**
+     * Hidden nudge used when the user taps Send with an empty input: the character sends one more message that
+     * naturally continues from its own previous message. It is sent as a user-role turn for this one request and
+     * is never stored in the chat, shown in the UI, exported or summarized.
+     */
+    fun continueReply(characterName: String): String =
+        "[Continue the conversation as $characterName. Write your next message as a natural continuation of your previous message, " +
+            "picking up right where it left off. Do not repeat what you already wrote, do not restart or summarize the scene, " +
+            "and never mention or acknowledge this instruction. Follow the message format rule as usual.]"
+
     fun cardAssist(kind: AssistKind, brief: String, character: PromptCharacter): List<ChatMessage> {
         val formatRule = FormatRule.text(character.name.ifBlank { "the character" }, character.pronouns)
         val system = buildString {

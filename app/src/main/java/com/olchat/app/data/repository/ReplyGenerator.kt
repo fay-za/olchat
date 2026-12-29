@@ -60,7 +60,7 @@ class ReplyGenerator @Inject constructor(
     private val clock: AppClock,
 ) {
 
-    suspend fun prepare(chatId: String, regenerateMessageId: String?, appSettings: AppSettings): PreparedGeneration {
+    suspend fun prepare(chatId: String, regenerateMessageId: String?, appSettings: AppSettings, continuePrevious: Boolean = false): PreparedGeneration {
         val chat0 = chatRepo.getChat(chatId) ?: fail("This chat no longer exists.")
         val characters = chat0.characterIds.mapNotNull { characterRepo.get(it)?.takeIf { c -> !c.deleted } }
         if (characters.isEmpty()) fail("This character was deleted, so there is nobody to reply.")
@@ -118,7 +118,10 @@ class ReplyGenerator @Inject constructor(
         val input = ChatEngineInput(
             speaker = promptCharacter(speaker), otherParticipants = others, persona = persona, pinnedMemories = pinned,
             summary = chat.summaryText, globalFormatRuleEnabled = appSettings.formatRuleEnabled, scenarioInstruction = instruction,
-            history = toHistory(pending), newUserMessage = null, provider = provider,
+            history = toHistory(pending),
+            // Empty Send: the character continues its own previous message. The nudge is a prompt-only user turn.
+            newUserMessage = if (continuePrevious && regen == null) PromptTemplates.continueReply(speaker.name) else null,
+            provider = provider,
             request = ChatRequest(resolved.baseUrl, resolved.model, emptyList(), settings, resolved.contextLength), apiKey = resolved.apiKey,
         )
         return PreparedGeneration(chat, speaker, resolved, input, regen?.id, plan, scenario != null && state != null)

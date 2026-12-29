@@ -281,7 +281,13 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
                         value = fieldValue,
                         onValueChange = { v -> fieldValue = v; vm.onDraftChange(v.text) },
                         modifier = Modifier.weight(1f).heightIn(max = 140.dp),
-                        placeholder = { Text("Message $characterName…") },
+                        placeholder = {
+                            val lastIsCharacter = messages.lastOrNull()?.role == MessageRole.CHARACTER
+                            Text(
+                                if (fieldValue.text.isEmpty() && lastIsCharacter && !generation.isGenerating) "Tap ➤ to let $characterName continue…"
+                                else "Message $characterName…",
+                            )
+                        },
                         maxLines = 5,
                         shape = RoundedCornerShape(22.dp),
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = appearance.fontSizeSp.sp, color = Color(theme.textPrimary)),
@@ -292,8 +298,13 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
                         onClick = { if (generation.isGenerating) vm.stop() else vm.send() },
                         modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
                     ) {
+                        val lastIsCharacter = messages.lastOrNull()?.role == MessageRole.CHARACTER
                         if (generation.isGenerating) Icon(Icons.Filled.Stop, contentDescription = "Stop generating", tint = androidx.compose.material3.MaterialTheme.colorScheme.error)
-                        else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = androidx.compose.material3.MaterialTheme.colorScheme.primary)
+                        else Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            contentDescription = if (fieldValue.text.isBlank() && lastIsCharacter) "Continue: let $characterName send another message" else "Send",
+                            tint = if (fieldValue.text.isBlank() && lastIsCharacter) androidx.compose.material3.MaterialTheme.colorScheme.primary.copy(alpha = 0.75f) else androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
             }

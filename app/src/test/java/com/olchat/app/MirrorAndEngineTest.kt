@@ -281,6 +281,24 @@ class ChatEngineTest {
         assertEquals("Just text", fake.completeText(fake.lastRequest!!, null))
     }
 
+    @Test fun emptySendContinuationIsSentAsPromptOnlyUserTurnAfterTheCharactersOwnMessage() = runBlocking {
+        fake.events = listOf(ChatEvent.Delta("As I was saying…"), ChatEvent.Finished(null))
+        // Last stored message is the character's own; the continuation nudge is appended only for this request.
+        val continuation = input(history = listOf(ChatMessage(ChatMessage.Role.ASSISTANT, "*She waves.* \"Hi.\""), ChatMessage(ChatMessage.Role.ASSISTANT, "*She smiles.* \"Nice to see you.\"")))
+            .copy(newUserMessage = com.olchat.app.domain.prompt.PromptTemplates.continueReply("Mira"))
+        ChatEngine.generate(continuation).toList()
+        val sent = fake.lastRequest!!.messages
+        assertEquals(ChatMessage.Role.USER, sent.last().role)
+        assertTrue(sent.last().content.contains("Continue the conversation as Mira"))
+        assertTrue(sent.last().content.contains("never mention or acknowledge this instruction"))
+        // the two character messages are still the history right before the nudge
+        assertEquals("*She waves.* \"Hi.\"", sent[sent.size - 3].content)
+        assertEquals("*She smiles.* \"Nice to see you.\"", sent[sent.size - 2].content)
+        // a normal request never carries the continuation nudge
+        ChatEngine.generate(input()).toList()
+        assertFalse(fake.lastRequest!!.messages.any { it.content.contains("Continue the conversation as") })
+    }
+
     @Test fun formatRuleDisabledPerCharacterIsOmittedFromProviderRequest() = runBlocking {
         fake.events = listOf(ChatEvent.Delta("ok"), ChatEvent.Finished(null))
         val custom = input().copy(speaker = PromptCharacter("Narrator", description = "Diary.", formatRuleEnabled = false))

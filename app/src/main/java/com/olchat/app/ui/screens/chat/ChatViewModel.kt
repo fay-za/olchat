@@ -179,14 +179,33 @@ class ChatViewModel @Inject constructor(
 
     // ----- generation -----
 
+    /**
+     * Send button. With text it sends the message. With an EMPTY input it nudges the character to send another
+     * message that continues from its previous one (or, if the last message is the user's, simply asks for the reply).
+     */
     fun send() {
+        if (_generation.value.isGenerating) return
         val text = draft.value.trim()
-        if (text.isEmpty() || _generation.value.isGenerating) return
+        if (text.isEmpty()) { continueConversation(); return }
         savedStateHandle[draftKey] = ""
         viewModelScope.launch {
             chatRepo.addMessage(chatId, MessageRole.USER, text)
             launchGeneration(regenerateId = null)
         }
+    }
+
+    /** True when an empty Send would make the character continue: the newest message is the character's own. */
+    fun canContinue(): Boolean {
+        val last = messages.value.lastOrNull() ?: return false
+        return last.role == MessageRole.CHARACTER
+    }
+
+    fun continueConversation() {
+        if (_generation.value.isGenerating) return
+        val last = messages.value.lastOrNull() ?: return
+        if (last.role == MessageRole.SYSTEM_NOTE) return
+        if (_reveal.value != null) skipReveal() // finish any running reveal so the earlier message is fully readable
+        launchGeneration(regenerateId = null, continuePrevious = last.role == MessageRole.CHARACTER)
     }
 
     fun regenerate(messageId: String) {
@@ -200,7 +219,7 @@ class ChatViewModel @Inject constructor(
         generationJob?.cancel()
     }
 
-    private fun launchGeneration(regenerateId: String?) {
+    private fun launchGeneration(regenerateId: String?, continuePrevious: Boolean = false) {
         if (_generation.value.isGenerating) return
         stopRequested = false
         replyFinished = false
@@ -211,7 +230,7 @@ class ChatViewModel @Inject constructor(
             accumulated.setLength(0)
             _generation.value = GenerationUi(isGenerating = true, streamingText = if (instant) null else "")
             try {
-                val prepared = withContext(Dispatchers.Default) { generator.prepare(chatId, regenerateId, appSettings) }
+                val prepared = withContext(Dispatchers.Default) { generator.prepare(chatId, regenerateId, appSettings, continuePrevious) }
                 pendingPrepared = prepared
                 ChatEngine.generate(prepared.input).collect { event ->
                     when (event) {
