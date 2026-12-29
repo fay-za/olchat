@@ -300,7 +300,7 @@ private fun TestChatCard(
                 }
             }
         }
-        s.testError?.let { ErrorBanner(it.message, it.details, modifier = Modifier.padding(vertical = 4.dp), onDismiss = onDismissError) }
+        s.testError?.let { ErrorBanner(it.message, modifier = Modifier.padding(vertical = 4.dp), details = it.details, onDismiss = onDismissError) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(input, onInput, modifier = Modifier.weight(1f), placeholder = { Text("Say something…") }, maxLines = 3)
             TextButton(onClick = { if (s.testGenerating) onStop() else onSend() }) { Text(if (s.testGenerating) "Stop" else "Send") }

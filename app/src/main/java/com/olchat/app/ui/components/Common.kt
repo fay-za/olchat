@@ -151,7 +151,7 @@ fun HelpLine(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ErrorBanner(message: String, details: String? = null, modifier: Modifier = Modifier, onDismiss: (() -> Unit)? = null) {
+fun ErrorBanner(message: String, modifier: Modifier = Modifier, details: String? = null, onDismiss: (() -> Unit)? = null) {
     var expanded by remember { mutableStateOf(false) }
     Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer) {
         Column(modifier = Modifier.padding(12.dp)) {

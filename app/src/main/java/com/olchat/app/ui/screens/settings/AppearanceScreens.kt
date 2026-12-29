@@ -213,7 +213,7 @@ private fun SampleBubble(isUser: Boolean, text: String, theme: com.olchat.app.do
 
 /** Live preview of a draft theme config: one character bubble with action + dialogue, and one user bubble. */
 @Composable
-fun ThemePreviewCard(config: ThemeConfig, appearance: AppearanceSettings = AppearanceSettings(), modifier: Modifier = Modifier) {
+fun ThemePreviewCard(config: ThemeConfig, modifier: Modifier = Modifier, appearance: AppearanceSettings = AppearanceSettings()) {
     PreviewTheme(config) {
         val theme = LocalOlTheme.current
         Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(theme.background)).padding(14.dp)) {
@@ -250,7 +250,7 @@ fun AppearanceScreen(
                 val id = if (appearance.themeId == ThemeCatalog.SYSTEM) (if (systemDark) "dark" else "light") else appearance.themeId
                 ThemeCatalog.builtInConfig(id) ?: custom.firstOrNull { it.id == id }?.config ?: ThemeConfig()
             }
-            ThemePreviewCard(previewConfig, appearance)
+            ThemePreviewCard(previewConfig, appearance = appearance)
             HelpLine("The preview updates as soon as you change a setting. Every appearance change is saved and applied immediately — no restart.")
 
             SectionHeader("Theme")

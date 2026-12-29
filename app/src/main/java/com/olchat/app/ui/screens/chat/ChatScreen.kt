@@ -299,7 +299,7 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
         WallpaperBox(wallpaper, theme.isDark, Modifier.fillMaxSize().padding(padding)) {
             Column(Modifier.fillMaxSize()) {
                 generation.error?.let { err ->
-                    ErrorBanner(err.message, err.details, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), onDismiss = vm::clearError)
+                    ErrorBanner(err.message, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), details = err.details, onDismiss = vm::clearError)
                 }
                 if (chat == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Loading…") }
@@ -368,11 +368,11 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
                         if (generation.isGenerating) {
                             item(key = "live") {
                                 if (settings.instantReplies) {
-                                    TypingIndicator(characterName, speaker?.avatarPath, appearance.showAvatars)
+                                    TypingIndicator(characterName, speaker?.avatarPath, showAvatar = appearance.showAvatars)
                                 } else {
                                     val liveText = generation.streamingText.orEmpty()
                                     if (liveText.isEmpty()) {
-                                        TypingIndicator(characterName, speaker?.avatarPath, appearance.showAvatars)
+                                        TypingIndicator(characterName, speaker?.avatarPath, showAvatar = appearance.showAvatars)
                                     } else {
                                         val annotated = remember(liveText, theme, appearance, settings) {
                                             annotateMessage(liveText, false, theme, appearance.fontSizeSp, settings.showAsterisks, settings.showQuotes, settings.startSegmentsOnNewLine)

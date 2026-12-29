@@ -9,8 +9,9 @@
     (CleartextPolicy interceptor): every http:// request must target a loopback/LAN/.local host,
     otherwise it is rejected and the UI shows a warning.
 -->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- tools:ignore: Android cannot restrict cleartext to private IP ranges in XML; CleartextPolicy + the OkHttp interceptor enforce the local-only rule in code. -->
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">spacegd.online</domain>
     </domain-config>

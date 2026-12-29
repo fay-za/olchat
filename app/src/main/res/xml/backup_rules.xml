@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Secondary safety net only: the folder mirror is the primary durable backup.
-     The Keystore-encrypted secret preferences are excluded from backup. -->
+     The Keystore-encrypted secret preferences (olchat_secrets.xml) are explicitly excluded from backup,
+     and API keys are never stored anywhere else. -->
 <full-backup-content>
     <include domain="database" path="." />
     <include domain="file" path="datastore/" />
+    <include domain="file" path="avatars/" />
+    <include domain="file" path="wallpapers/" />
+    <include domain="sharedpref" path="." />
     <exclude domain="sharedpref" path="olchat_secrets.xml" />
 </full-backup-content>

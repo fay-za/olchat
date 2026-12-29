@@ -218,8 +218,16 @@ class MirrorWriter(private val fs: FolderFs, private val json: Json = OLChatJson
             fs.list(dir).filter { it.endsWith(ext) }.sorted().forEach { name ->
                 val path = "$dir/$name"
                 try {
-                    val t = json.decodeFromString(serializer, String(fs.read(path) ?: return@forEach, Charsets.UTF_8))
-                    if (version(t) > MIRROR_SCHEMA_VERSION) skipped.add(SkippedFile(path, "Written by a newer OLChat version.")) else out.add(t)
+                    val raw = String(fs.read(path) ?: return@forEach, Charsets.UTF_8)
+                    // Check the schema version before full decoding so a newer file is reported as "newer", not "corrupt",
+                    // even when it uses fields this version doesn't know yet.
+                    val declared = runCatching { (json.parseToJsonElement(raw) as? JsonObject)?.get("schemaVersion")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() } }.getOrNull()
+                    if (declared != null && declared > MIRROR_SCHEMA_VERSION) {
+                        skipped.add(SkippedFile(path, "Written by a newer OLChat version (schema $declared)."))
+                    } else {
+                        val t = json.decodeFromString(serializer, raw)
+                        if (version(t) > MIRROR_SCHEMA_VERSION) skipped.add(SkippedFile(path, "Written by a newer OLChat version.")) else out.add(t)
+                    }
                 } catch (e: Exception) {
                     skipped.add(SkippedFile(path, "Corrupt or unreadable file."))
                 }
@@ -240,8 +248,10 @@ class MirrorWriter(private val fs: FolderFs, private val json: Json = OLChatJson
         var settings: AppSettings? = null
         fs.read("settings.json")?.let { bytes ->
             try {
-                val f = json.decodeFromString(SettingsFile.serializer(), String(bytes, Charsets.UTF_8))
-                if (f.schemaVersion > MIRROR_SCHEMA_VERSION) skipped.add(SkippedFile("settings.json", "Written by a newer OLChat version.")) else settings = f.settings
+                val raw = String(bytes, Charsets.UTF_8)
+                val declared = runCatching { (json.parseToJsonElement(raw) as? JsonObject)?.get("schemaVersion")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() } }.getOrNull()
+                if ((declared ?: 0) > MIRROR_SCHEMA_VERSION) skipped.add(SkippedFile("settings.json", "Written by a newer OLChat version (schema $declared)."))
+                else settings = json.decodeFromString(SettingsFile.serializer(), raw).settings
             } catch (e: Exception) {
                 skipped.add(SkippedFile("settings.json", "Corrupt settings file."))
             }

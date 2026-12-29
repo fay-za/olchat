@@ -95,7 +95,7 @@ fun ImportCardScreen(onBack: () -> Unit, onOpenCharacter: (String) -> Unit, onEd
             HelpLine("Import a Character Card V2 as JSON or PNG. PNG cards store their data in a “chara” text chunk. Standard fields (name, description, personality, scenario, greeting, example dialogue, creator notes, tags) are mapped; OLChat extras such as pronouns, tagline, voice and the format-rule toggle are read from the card's extensions.")
             Spacer(Modifier.height(10.dp))
             Button(onClick = { picker.launch(arrayOf("application/json", "image/png", "text/plain", "application/octet-stream")) }, enabled = !s.importing, modifier = Modifier.fillMaxWidth()) { Text(if (s.importing) "Importing…" else "Choose a card file") }
-            s.error?.let { ErrorBanner(it, s.errorDetails, modifier = Modifier.padding(top = 10.dp)) }
+            s.error?.let { ErrorBanner(it, modifier = Modifier.padding(top = 10.dp), details = s.errorDetails) }
             s.imported?.let { c ->
                 SectionHeader("Imported")
                 CardBox {

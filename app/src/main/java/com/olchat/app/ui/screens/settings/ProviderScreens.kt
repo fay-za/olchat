@@ -386,7 +386,7 @@ fun ProviderFormScreen(onBack: () -> Unit, vm: ProviderFormViewModel = hiltViewM
                 }
                 when (val r = s.testResult) {
                     is TestResult.Ok -> Text("✓ Connection works!", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    is TestResult.Fail -> ErrorBanner(r.error.message, r.error.details, modifier = Modifier.padding(top = 6.dp))
+                    is TestResult.Fail -> ErrorBanner(r.error.message, modifier = Modifier.padding(top = 6.dp), details = r.error.details)
                     null -> Unit
                 }
 

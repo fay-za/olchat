@@ -64,10 +64,11 @@ class ElevenLabsTtsProvider @Inject constructor(client: OkHttpClient, json: Json
     override val id = "elevenlabs"
     override val displayName = "ElevenLabs"
     override val maxChunkChars = 2500
-    private val base = "https://api.elevenlabs.io"
+    /** Overridable for tests. */
+    @Volatile var baseUrl: String = "https://api.elevenlabs.io"
 
     override suspend fun listVoices(apiKey: String): List<TtsVoice> = retrySafe {
-        val text = call(get("$base/v1/voices", mapOf("xi-api-key" to apiKey.trim())), binary = false) as String
+        val text = call(get("$baseUrl/v1/voices", mapOf("xi-api-key" to apiKey.trim())), binary = false) as String
         json.parseToJsonElement(text).jsonObject["voices"]?.jsonArray?.mapNotNull { v ->
             val o = v.jsonObject
             val voiceId = o["voice_id"]?.jsonPrimitive?.content ?: return@mapNotNull null
@@ -85,7 +86,7 @@ class ElevenLabsTtsProvider @Inject constructor(client: OkHttpClient, json: Json
                 put("similarity_boost", similarity.coerceIn(0f, 1f))
             }
         }.toString()
-        return call(post("$base/v1/text-to-speech/$id?output_format=mp3_44100_128", body, mapOf("xi-api-key" to apiKey.trim())), binary = true) as ByteArray
+        return call(post("$baseUrl/v1/text-to-speech/$id?output_format=mp3_44100_128", body, mapOf("xi-api-key" to apiKey.trim())), binary = true) as ByteArray
     }
 
     companion object {
@@ -100,7 +101,8 @@ class OpenAiTtsProvider @Inject constructor(client: OkHttpClient, json: Json, @I
     override val id = "openai"
     override val displayName = "OpenAI TTS"
     override val maxChunkChars = 4000
-    private val base = "https://api.openai.com/v1"
+    /** Overridable for tests. */
+    @Volatile var baseUrl: String = "https://api.openai.com/v1"
 
     override suspend fun listVoices(apiKey: String): List<TtsVoice> = VOICES.map { TtsVoice(it, it.replaceFirstChar { c -> c.uppercaseChar() }) }
 
@@ -112,7 +114,7 @@ class OpenAiTtsProvider @Inject constructor(client: OkHttpClient, json: Json, @I
             put("voice", voice)
             put("response_format", "mp3")
         }.toString()
-        return call(post("$base/audio/speech", body, mapOf("Authorization" to "Bearer ${apiKey.trim()}")), binary = true) as ByteArray
+        return call(post("$baseUrl/audio/speech", body, mapOf("Authorization" to "Bearer ${apiKey.trim()}")), binary = true) as ByteArray
     }
 
     companion object {

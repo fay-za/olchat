@@ -168,7 +168,7 @@ private fun RevealingText(raw: String, isUser: Boolean, theme: ResolvedTheme, fo
 
 /** Animated three-dot typing indicator shown next to the character's avatar while the reply is generating. */
 @Composable
-fun TypingIndicator(name: String, avatar: String?, showAvatar: Boolean = true, modifier: Modifier = Modifier) {
+fun TypingIndicator(name: String, avatar: String?, modifier: Modifier = Modifier, showAvatar: Boolean = true) {
     val transition = rememberInfiniteTransition(label = "typing")
     val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
     Row(modifier = modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

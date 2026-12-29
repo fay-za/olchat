@@ -494,7 +494,7 @@ fun DataStorageScreen(onBack: () -> Unit, vm: DataStorageViewModel = hiltViewMod
                 HelpLine("These files are readable by you and by any other app you grant access to, and they are NOT encrypted. Keep that in mind for private chats and characters.")
                 TextButton(onClick = { deleteDialog = true }, enabled = !s.busy) { Text("Delete saved data…", color = MaterialTheme.colorScheme.error) }
             }
-            s.message?.let { ErrorBanner(it, s.messageDetails, modifier = Modifier.padding(top = 8.dp)) }
+            s.message?.let { ErrorBanner(it, modifier = Modifier.padding(top = 8.dp), details = s.messageDetails) }
         }
     }
 

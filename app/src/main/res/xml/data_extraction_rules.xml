@@ -1,13 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup / device transfer include the Room database, DataStore settings and app media.
+     oclchat_secrets.xml (Keystore-encrypted API keys and tokens) is always excluded. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="database" path="." />
         <include domain="file" path="datastore/" />
+        <include domain="file" path="avatars/" />
+        <include domain="file" path="wallpapers/" />
+        <include domain="sharedpref" path="." />
         <exclude domain="sharedpref" path="olchat_secrets.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="." />
         <include domain="file" path="datastore/" />
+        <include domain="file" path="avatars/" />
+        <include domain="file" path="wallpapers/" />
+        <include domain="sharedpref" path="." />
         <exclude domain="sharedpref" path="olchat_secrets.xml" />
     </device-transfer>
 </data-extraction-rules>
