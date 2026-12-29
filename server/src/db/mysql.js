@@ -1,6 +1,7 @@
 // MySQL / MariaDB repository. All SQL uses parameterized queries; no user input is interpolated into SQL text.
 
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import mysql from 'mysql2/promise';
 
 const num = (v) => (v === null || v === undefined ? null : Number(v));
@@ -245,8 +246,9 @@ export class MySqlRepository {
     return this.getCharacter(row.id);
   }
   async updateCharacter(id, row) {
+    // The SET list has 18 placeholders (created_at is preserved, not rewritten); _characterParams also ends with createdAt.
     await this.exec(`UPDATE characters SET name=?, tagline=?, description=?, personality=?, scenario_text=?, greeting=?, example_dialogue=?, avatar_url=?, pronouns=?, category=?, language=?, visibility=?, tags_text=?, card_json=?, remix_of_id=?, creator_id=?, creator_name=?, updated_at=?, created_at=created_at WHERE id = ?`,
-      [...this._characterParams(row), id]);
+      [...this._characterParams(row).slice(0, 18), id]);
     await this._replaceTags(id, row.tags, row.category);
     return this.getCharacter(id);
   }
@@ -348,8 +350,9 @@ export class MySqlRepository {
   async listFollowingIds(userId) { const rows = await this.q('SELECT followee_id FROM follows WHERE follower_id = ? AND deleted = 0', [userId]); return rows.map((r) => r.followee_id); }
 
   async addTombstone(ownerId, entityType, entityId, now) {
+    // id is a CHAR(36) UUID column; uniqueness of a tombstone is (owner_id, entity_type, entity_id).
     await this.exec('INSERT INTO sync_tombstones (id, owner_id, entity_type, entity_id, created_at, updated_at) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE updated_at = VALUES(updated_at)',
-      [`${ownerId}:${entityType}:${entityId}`, ownerId, entityType, entityId, now, now]);
+      [crypto.randomUUID(), ownerId, entityType, entityId, now, now]);
   }
   async listTombstones(ownerId, since = 0) {
     const rows = await this.q('SELECT * FROM sync_tombstones WHERE owner_id = ? AND updated_at > ?', [ownerId, since]);

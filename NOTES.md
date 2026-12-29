@@ -339,6 +339,11 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
 - **Image picker (FileStore.importImageFromUri)**: bounds decoding uses `inJustDecodeBounds=true`, which returns a null
   Bitmap by design; the old code null-checked that return value and silently rejected every picked image. Fixed in
   0.11.2 (avatar, persona avatar, wallpapers, chat wallpaper). Not re-verified on a device here.
+- **MySQL fixes (post-0.12.0)**: removing any row through the REST API (unpublish/delete character, persona, scenario, chat,
+  message, pinned memory) failed on MySQL because `sync_tombstones.id` is CHAR(36) while `addTombstone` wrote a longer
+  composite key — it now writes a UUID. Updating a character (`PUT /characters/:id` and sync-push updates) bound 19
+  parameters to an 18-placeholder UPDATE — `updateCharacter` now slices off `createdAt`. `server/test/mysql-params.test.js`
+  runs every `MySqlRepository` method against a fake pool that asserts placeholder/parameter counts match.
 - **New in M8–M10 and NOT exercised on a device/emulator here**: Account & Server settings, sign-in/register
   against a real server, sync between two devices, Room migration v1→v2 (only compile/unit tested), Discover
   flows, publishing, group chat creation/turn-taking UI, voice call overlay (SpeechRecognizer + TTS loop,
