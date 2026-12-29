@@ -12,7 +12,10 @@ import com.olchat.app.data.db.PinnedMemoryEntity
 import com.olchat.app.data.db.ScenarioEntity
 import com.olchat.app.data.providers.OLChatJson
 import com.olchat.app.data.security.SecretStore
+import com.olchat.app.data.server.AvatarData
 import com.olchat.app.data.server.RemoteCharacter
+import com.olchat.app.data.storage.AvatarCompressor
+import org.junit.Assert.assertArrayEquals
 import com.olchat.app.data.server.ServerApi
 import com.olchat.app.data.server.ServerException
 import com.olchat.app.data.server.ServerPrefs
@@ -263,5 +266,47 @@ class SyncMapperTest {
         assertTrue(SyncLww.shouldApply(11, true, 10))       // newer deletion wins
         assertFalse(SyncLww.shouldApply(10, false, 10))     // equal timestamps keep the local copy
         assertFalse(SyncLww.shouldApply(9, false, 10))      // older copy is ignored
+    }
+}
+
+class AvatarUploadTest {
+    @Test fun dataUrlRoundTripAndValidation() {
+        val jpeg = ByteArray(1024) { (it % 251).toByte() }
+        val url = AvatarData.toDataUrl(jpeg)
+        assertTrue(url.startsWith("data:image/jpeg;base64,"))
+        assertArrayEquals(jpeg, AvatarData.bytesFrom(url))
+        // base64 adds ~33% on top of the ~16 KB JPEG budget
+        assertEquals("data:image/jpeg;base64,".length + 1368, url.length) // 1024 bytes -> 1368 base64 chars
+        val none: String? = null; assertNull(AvatarData.bytesFrom(none)); assertNull(AvatarData.bytesFrom("")); assertNull(AvatarData.bytesFrom("https://example.org/a.png"))
+        assertNull(AvatarData.bytesFrom("data:text/plain;base64,SGk=")); assertNull(AvatarData.bytesFrom("data:image/png;base64,@@@"))
+        assertArrayEquals(byteArrayOf(1, 2, 3), AvatarData.bytesFrom("data:image/png;base64,AQID"))
+    }
+
+    @Test fun compressorStepsQualityDownThenDimensionAndStopsOnFirstFit() {
+        assertEquals(16 * 1024, AvatarData.TARGET_BYTES)
+        // fits -> stop
+        assertNull(AvatarCompressor.nextCandidate(0, 0, 12_000, 16 * 1024))
+        // too big -> lower quality first
+        assertEquals(0 to 1, AvatarCompressor.nextCandidate(0, 0, 20_000, 16 * 1024))
+        // lowest quality at a dimension -> next (smaller) dimension, best quality
+        assertEquals(1 to 0, AvatarCompressor.nextCandidate(0, AvatarCompressor.QUALITIES.lastIndex, 20_000, 16 * 1024))
+        // walk every candidate when nothing fits: visits all dimension x quality combinations once
+        var dim = 0; var q = 0; var visited = 1
+        while (true) {
+            val next = AvatarCompressor.nextCandidate(dim, q, 999_999, 16 * 1024) ?: break
+            dim = next.first; q = next.second; visited++
+        }
+        assertEquals(AvatarCompressor.DIMENSIONS.size * AvatarCompressor.QUALITIES.size, visited)
+        assertEquals(AvatarCompressor.DIMENSIONS.lastIndex, dim); assertEquals(AvatarCompressor.QUALITIES.lastIndex, q)
+        assertTrue(AvatarCompressor.isLast(dim, q)); assertFalse(AvatarCompressor.isLast(0, 0))
+        // a 16 KB JPEG becomes ~22 KB in base64, well under the server's 1.5 MB avatar limit
+        assertTrue(AvatarData.toDataUrl(ByteArray(16 * 1024)).length < 30_000)
+    }
+
+    @Test fun remoteCharacterJsonCarriesThePublishedAvatar() {
+        val json = """{"id":"c1","name":"Mira","visibility":"public","card":{"tags":["a"],"avatarData":"data:image/jpeg;base64,AAAA"}}"""
+        val r = OLChatJson.decodeFromString<RemoteCharacter>(json)
+        assertEquals("data:image/jpeg;base64,AAAA", r.card?.avatarData)
+        assertArrayEquals(byteArrayOf(0, 0, 0), AvatarData.bytesFrom(r.card?.avatarData))
     }
 }

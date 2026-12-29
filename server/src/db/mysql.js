@@ -435,7 +435,13 @@ export class MySqlRepository {
   async _applyPush(type, ownerId, r, current, now) {
     const base = { ...(current ?? {}), ...r, ownerId: type === 'characters' ? (current?.ownerId ?? ownerId) : ownerId, createdAt: current?.createdAt ?? r.createdAt };
     switch (type) {
-      case 'characters': if (current) await this.updateCharacter(r.id, base); else await this.createCharacter(base); return;
+      case 'characters': {
+        // Keep a published avatar when a sync push carries a card without avatarData.
+        if (current || r.card) base.card = { ...(current?.card ?? {}), ...(r.card ?? {}) };
+        if (!base.card?.avatarData && current?.card?.avatarData) base.card = { ...base.card, avatarData: current.card.avatarData };
+        if (current) await this.updateCharacter(r.id, base); else await this.createCharacter(base);
+        return;
+      }
       case 'personas': await this.upsertPersona(ownerId, base); return;
       case 'scenarios': await this.upsertScenario(ownerId, base); return;
       case 'chats': await this.upsertChat(ownerId, base); return;

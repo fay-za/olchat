@@ -3,12 +3,15 @@ package com.olchat.app.data.storage
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.net.Uri
 import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
 import java.util.UUID
 import javax.inject.Inject
@@ -64,6 +67,57 @@ class FileStore @Inject constructor(@ApplicationContext private val context: Con
         val file = File(dir, "${UUID.randomUUID()}.jpg")
         FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, kind.quality, out) }
         return file.absolutePath
+    }
+
+    /**
+     * Re-encodes an avatar as a JPEG of at most [targetBytes] (default ~16 KB) for publishing to the server.
+     * Tries the largest dimension / highest quality first and steps down using [AvatarCompressor] until it fits.
+     * Returns null when the file is missing or not a decodable image.
+     */
+    suspend fun compressAvatarForUpload(path: String?, targetBytes: Int = com.olchat.app.data.server.AvatarData.TARGET_BYTES): ByteArray? = withContext(Dispatchers.IO) {
+        if (path.isNullOrBlank()) return@withContext null
+        runCatching {
+            val file = File(path).takeIf { it.exists() } ?: return@runCatching null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= AvatarCompressor.DIMENSIONS.first()) sample *= 2
+            val source = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@runCatching null
+            var dimIndex = 0
+            var qualityIndex = 0
+            var result: ByteArray? = null
+            while (true) {
+                val bytes = encodeJpeg(source, AvatarCompressor.DIMENSIONS[dimIndex], AvatarCompressor.QUALITIES[qualityIndex])
+                result = bytes
+                val next = AvatarCompressor.nextCandidate(dimIndex, qualityIndex, bytes.size, targetBytes) ?: break
+                dimIndex = next.first
+                qualityIndex = next.second
+            }
+            source.recycle()
+            result
+        }.getOrNull()
+    }
+
+    /** Scales [source] down to fit [maxDim] (if needed) and JPEG-encodes it; transparent pixels become white. */
+    private fun encodeJpeg(source: Bitmap, maxDim: Int, quality: Int): ByteArray {
+        val largest = maxOf(source.width, source.height)
+        val bitmap = if (largest <= maxDim) source else Bitmap.createScaledBitmap(
+            source, (source.width * maxDim / largest).coerceAtLeast(1), (source.height * maxDim / largest).coerceAtLeast(1), true,
+        )
+        val out = ByteArrayOutputStream()
+        if (bitmap.hasAlpha()) {
+            val flattened = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(flattened)
+            canvas.drawColor(Color.WHITE)
+            canvas.drawBitmap(bitmap, 0f, 0f, null)
+            flattened.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            flattened.recycle()
+        } else {
+            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        }
+        if (bitmap !== source) bitmap.recycle()
+        return out.toByteArray()
     }
 
     /** Copies an app-private media file to a fresh avatars/wallpapers entry (used by duplicate/remix and restore). */

@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,8 +59,16 @@ fun colorForName(name: String): Color {
 }
 
 @Composable
-fun Avatar(path: String?, name: String, size: Dp, modifier: Modifier = Modifier) {
+fun Avatar(path: String?, name: String, size: Dp, modifier: Modifier = Modifier, remoteData: String? = null) {
     val bg = remember(name) { colorForName(name) }
+    // Server-provided avatar (data:image/...;base64) used when there is no local avatar file (Discover, creators).
+    val remoteBitmap = remember(remoteData) {
+        if (path.isNullOrBlank()) {
+            com.olchat.app.data.server.AvatarData.bytesFrom(remoteData)?.let { bytes ->
+                runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+            }
+        } else null
+    }
     Box(
         modifier = modifier.size(size).clip(CircleShape).background(bg),
         contentAlignment = Alignment.Center,
@@ -73,6 +82,13 @@ fun Avatar(path: String?, name: String, size: Dp, modifier: Modifier = Modifier)
         if (!path.isNullOrBlank()) {
             AsyncImage(
                 model = File(path),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(CircleShape),
+            )
+        } else if (remoteBitmap != null) {
+            androidx.compose.foundation.Image(
+                bitmap = remoteBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().clip(CircleShape),

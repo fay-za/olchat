@@ -196,7 +196,9 @@ export async function buildApp({ config, repository, logger = false }) {
       const tags = [...new Set(tagsIn.map((t) => String(t).trim().toLowerCase().slice(0, 60)).filter(Boolean))].slice(0, 20);
       const card = b.card && typeof b.card === 'object' && !Array.isArray(b.card) ? { ...b.card } : {};
       card.tags = tags;
-      if (typeof b.avatarUrl === 'string' && b.avatarUrl.length > 0 && b.avatarUrl.length <= 1500000 && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(b.avatarUrl)) card.avatarData = b.avatarUrl;
+      const newAvatar = typeof b.avatarUrl === 'string' && b.avatarUrl.length > 0 && b.avatarUrl.length <= 1500000 && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(b.avatarUrl);
+      if (newAvatar) card.avatarData = b.avatarUrl;
+      else if (existing?.card?.avatarData) card.avatarData = existing.card.avatarData; // edits without a new picture keep the published avatar
       return {
         id: existing?.id ?? newId(), ownerId: existing?.ownerId ?? user.id, name,
         tagline: optString(b.tagline, 'tagline', { max: 200 }).trim(), description: optString(b.description, 'description', { max: 30000 }),

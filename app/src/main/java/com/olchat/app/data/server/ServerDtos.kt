@@ -53,6 +53,8 @@ data class CharacterLocalData(
 @Serializable
 data class CharacterCardDto(
     val tags: List<String> = emptyList(),
+    /** Published avatar: a ~16 KB JPEG as a `data:image/jpeg;base64,...` URL (stored by the server only). */
+    val avatarData: String? = null,
     @SerialName("_olchat") val local: CharacterLocalData? = null,
 )
 

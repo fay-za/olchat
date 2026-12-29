@@ -5,6 +5,7 @@ import com.olchat.app.data.db.CharacterEntity
 import com.olchat.app.data.db.CharacterSourceType
 import com.olchat.app.data.db.CharacterVisibility
 import com.olchat.app.data.repository.CharacterRepository
+import com.olchat.app.data.storage.FileStore
 import com.olchat.app.domain.util.AppClock
 import java.util.UUID
 import javax.inject.Inject
@@ -19,11 +20,14 @@ class PublishingRepository @Inject constructor(
     private val api: ServerApi,
     private val characters: CharacterRepository,
     private val db: AppDatabase,
+    private val files: FileStore,
     private val clock: AppClock,
 ) {
     /** Creates or updates the public copy of [character]; stores the returned server id locally. Returns the updated local row. */
     suspend fun publish(character: CharacterEntity): CharacterEntity {
-        val row = SyncMapper.toRemote(character).copy(visibility = "public")
+        var row = SyncMapper.toRemote(character).copy(visibility = "public")
+        // Upload the avatar as a JPEG compressed to ~16 KB (data URL); the server keeps it in card.avatarData.
+        files.compressAvatarForUpload(character.avatarPath)?.let { row = row.copy(avatarUrl = AvatarData.toDataUrl(it)) }
         val saved = api.publishCharacter(character.serverId, row)
         characters.setServerId(character.id, saved.id)
         return character.copy(serverId = saved.id)
@@ -39,9 +43,11 @@ class PublishingRepository @Inject constructor(
     suspend fun importToLibrary(remote: RemoteCharacter): CharacterEntity {
         db.characters().getAll().firstOrNull { it.serverId == remote.id && !it.deleted && it.sourceType == CharacterSourceType.SERVER }?.let { return it }
         val now = clock.now()
+        val avatarPath = remote.card?.avatarData?.let { AvatarData.bytesFrom(it) }?.let { files.saveAvatarBytes(it) }
         val copy = CharacterEntity(
             id = UUID.randomUUID().toString(), name = remote.name, tagline = remote.tagline, description = remote.description,
             personality = remote.personality, scenarioText = remote.scenarioText, greeting = remote.greeting, exampleDialogue = remote.exampleDialogue,
+            avatarPath = avatarPath,
             pronouns = remote.pronouns.ifBlank { "none" }, tags = remote.tags, category = remote.category, language = remote.language.ifBlank { "en" },
             visibility = CharacterVisibility.PRIVATE, creatorId = remote.creatorId, creatorName = remote.creatorName,
             sourceType = CharacterSourceType.SERVER, sourceUrl = remote.id, remixOfId = remote.remixOfId,

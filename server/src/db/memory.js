@@ -289,6 +289,9 @@ export class MemoryRepository {
         const conflict = lww(stored); if (conflict) return clone(conflict);
         const cur = stored ?? {};
         const next = { ...cur, ...row, ownerId: cur.ownerId ?? ownerId, likesCount: cur.likesCount ?? 0, commentsCount: cur.commentsCount ?? 0, deleted: !!row.deleted };
+        // Keep a published avatar when a sync push carries a card without avatarData.
+        if (cur.card || row.card) next.card = { ...(cur.card ?? {}), ...(row.card ?? {}) };
+        if (!next.card?.avatarData && cur.card?.avatarData) next.card = { ...next.card, avatarData: cur.card.avatarData };
         this.characters.set(next.id, next); this._setTags(next.id, next.tags ?? []); return 'applied';
       }
       case 'personas': { const s = this.personas.get(row.id); const c = lww(s); return c ? clone(c) : (await this.upsertPersona(ownerId, row), 'applied'); }

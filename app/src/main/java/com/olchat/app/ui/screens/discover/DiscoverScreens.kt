@@ -176,7 +176,7 @@ fun DiscoverTabContent(onOpenCharacter: (String) -> Unit, onOpenAccount: () -> U
 private fun DiscoverCard(c: RemoteCharacter, onClick: () -> Unit) {
     CardBox(modifier = Modifier.padding(vertical = 4.dp), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            com.olchat.app.ui.components.Avatar(null, c.name, 52.dp)
+            com.olchat.app.ui.components.Avatar(null, c.name, 52.dp, remoteData = c.card?.avatarData)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -324,7 +324,7 @@ fun DiscoverCharacterScreen(onBack: () -> Unit, onOpenCreator: (String) -> Unit,
             ui.error?.let { ErrorBanner(it, Modifier.padding(vertical = 6.dp)) }
             ui.info?.let { CardBox(modifier = Modifier.padding(vertical = 6.dp)) { Text(it, style = MaterialTheme.typography.bodyMedium) } }
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                com.olchat.app.ui.components.Avatar(null, ch.name, 104.dp)
+                com.olchat.app.ui.components.Avatar(null, ch.name, 104.dp, remoteData = ch.card?.avatarData)
                 Spacer(Modifier.height(8.dp))
                 Text(ch.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 if (ch.tagline.isNotBlank()) Text(ch.tagline, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

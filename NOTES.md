@@ -206,7 +206,7 @@ OLChat/
 
 - `PromptAndScenarioTest.kt` also has `GroupDirectorTest` — round-robin group turn-taking, `@Name` mentions
   (case-insensitive, unknown mention ignored), history prefixes only in group chats, group prompt section.
-- `ServerSyncTest.kt` — `ServerApiTest` (MockWebServer: register + invite code, error envelope mapping, 401 →
+- `ServerSyncTest.kt` — `AvatarUploadTest` (avatar data URL round trip + validation, ~16 KB compression planner, RemoteCharacter card.avatarData decode), `ServerApiTest` (MockWebServer: register + invite code, error envelope mapping, 401 →
   refresh → retry with token rotation, failed refresh clears the session, sync push/pull round trip, logout,
   health/unreachable server, URL validation, discovery queries signed out/in, like/unlike/comment/follow/
   publish/unpublish requests, signed-out community actions rejected), `SyncMapperTest` (Room entity ↔ server row
@@ -271,7 +271,7 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   chat, "Add to library" only imports); publish/unpublish/update-public-copy from the local character profile
   when signed in. Room v2 migration adds `characters.serverId`.
 - [x] M11 polish/final docs: README, SETUP (server deployment, speech-to-text/voice calls, troubleshooting),
-  NOTES, version `0.11.2` (versionCode 13), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
+  NOTES, version `0.11.3` (versionCode 14), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
   integration test skipped here).
 
 ## Known limitations / not verified here
@@ -308,15 +308,18 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   `npm run migrate` on a staging database before relying on it).
 - Server sync rows: `chatSummaries`/`appearance`/`likes` are supported by the server, but the Android client
   keeps rolling summaries on `ChatEntity` (synced as part of the chat row), doesn't sync appearance settings
-  or likes (local favorites travel in `card._olchat`). Public character avatars are not uploaded (remote cards
-  show a generated initials avatar).
+  or likes (local favorites travel in `card._olchat`). Public character avatars ARE uploaded since 0.11.3:
+  `FileStore.compressAvatarForUpload` re-encodes the avatar as a JPEG of at most ~16 KB (stepping dimension/quality
+  via `AvatarCompressor`), sent as `avatarUrl = data:image/jpeg;base64,...` on publish; the server stores it in
+  `card.avatarData`, keeps it across edits and sync pushes, and the app decodes it for Discover/creator avatars and
+  saves it as a local avatar file on import/sync pull. Not exercised on a device here.
 - Voice calls: uses Android's default `SpeechRecognizer` (on many devices this is a Google/network service; if
   unavailable or offline the call overlay falls back to typing). TTS still uses the app's configured voice
   provider; call mode waits for playback to finish (up to 5 minutes) before listening again.
 - Group chats: speaker choice is deterministic (mention or rotation) — no AI "director" call. Regenerating or
   continuing keeps the same speaker; rewinds/branches work as in one-on-one chats.
 - Error banner on the character profile is reused for publish notices (shown in error colour).
-- Version: `versionCode 13`, `versionName "0.11.2"` reflects milestones 1–11 plus the 0.11.1 API-key persistence fix and the 0.11.2 image-picker fix.
+- Version: `versionCode 14`, `versionName "0.11.3"` reflects milestones 1–11 plus the 0.11.1 API-key fix, the 0.11.2 image-picker fix and the 0.11.3 published-avatar upload.
 
 ## Notes for the next session
 

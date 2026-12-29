@@ -160,6 +160,32 @@ test('characters: ownership, visibility, validation, delete', async () => {
   await app.close();
 });
 
+test('published avatars: stored as data URL in card.avatarData, kept on edits and sync pushes', async () => {
+  const { app } = await makeApp();
+  const a = await register(app);
+  const avatar = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const created = (await app.inject({ method: 'POST', url: `${BASE}/characters`, headers: a.headers, payload: characterPayload({ avatarUrl: avatar }) })).json();
+  assert.equal(created.card.avatarData, avatar);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/characters/${created.id}` })).json().card.avatarData, avatar, 'public reads expose the avatar');
+  // editing without a new picture keeps the stored avatar
+  const edited = (await app.inject({ method: 'PUT', url: `${BASE}/characters/${created.id}`, headers: a.headers, payload: characterPayload({ tagline: 'Edited' }) })).json();
+  assert.equal(edited.tagline, 'Edited');
+  assert.equal(edited.card.avatarData, avatar);
+  // a new picture replaces it; an invalid data URL is ignored
+  const next = 'data:image/jpeg;base64,AAAA';
+  const replaced = (await app.inject({ method: 'PUT', url: `${BASE}/characters/${created.id}`, headers: a.headers, payload: characterPayload({ avatarUrl: next }) })).json();
+  assert.equal(replaced.card.avatarData, next);
+  const bogus = (await app.inject({ method: 'PUT', url: `${BASE}/characters/${created.id}`, headers: a.headers, payload: characterPayload({ avatarUrl: 'https://evil.example/x.png' }) })).json();
+  assert.equal(bogus.card.avatarData, next, 'non data-URL values are never stored');
+  // a sync push with a card without avatarData (tags only) must not wipe the published avatar
+  await app.inject({ method: 'POST', url: `${BASE}/sync/push`, headers: a.headers, payload: { characters: [{ id: created.id, name: 'Mira', description: 'd', personality: 'p', visibility: 'public', tags: ['newtag'], card: { tags: ['newtag'] }, updatedAt: Date.now() + 1000 }] } });
+  const pulled = (await app.inject({ method: 'GET', url: `${BASE}/sync/pull?since=0`, headers: a.headers })).json();
+  const row = pulled.characters.find((c) => c.id === created.id);
+  assert.equal(row.card.avatarData, next);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/characters/${created.id}` })).json().card.avatarData, next);
+  await app.close();
+});
+
 test('discovery: search, filters, sorting, paging, tags, categories, similar, feed', async () => {
   const { app } = await makeApp();
   const a = await register(app);

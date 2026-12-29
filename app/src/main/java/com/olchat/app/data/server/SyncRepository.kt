@@ -2,6 +2,7 @@ package com.olchat.app.data.server
 
 import com.olchat.app.data.db.AppDatabase
 import com.olchat.app.data.settings.SettingsRepository
+import com.olchat.app.data.storage.FileStore
 import com.olchat.app.di.IoDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
@@ -31,6 +32,7 @@ class SyncRepository @Inject constructor(
     private val api: ServerApi,
     private val db: AppDatabase,
     private val settingsRepo: SettingsRepository,
+    private val files: FileStore,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) {
     private val mutex = Mutex()
@@ -61,8 +63,21 @@ class SyncRepository @Inject constructor(
 
             // 1) characters, personas, scenarios
             val localChars = db.characters().getAll().associateBy { it.id }
-            val chars = pull.characters.filter { SyncLww.shouldApply(it.updatedAt, it.deleted, localChars[it.id]?.updatedAt) }
-                .map { SyncMapper.fromRemote(it, localChars[it.id]) }
+            val changedChars = pull.characters.filter { SyncLww.shouldApply(it.updatedAt, it.deleted, localChars[it.id]?.updatedAt) }
+            val chars = changedChars.map { remote ->
+                val local = localChars[remote.id]
+                var entity = SyncMapper.fromRemote(remote, local)
+                // A published avatar travels as card.avatarData (~16 KB JPEG data URL): store it as a local avatar file.
+                val avatarBytes = AvatarData.bytesFrom(remote.card?.avatarData)
+                if (avatarBytes != null) {
+                    files.saveAvatarBytes(avatarBytes)?.let { saved ->
+                        val previous = local?.avatarPath
+                        entity = entity.copy(avatarPath = saved)
+                        if (!previous.isNullOrBlank() && previous != saved) files.deleteFile(previous)
+                    }
+                }
+                entity
+            }
             if (chars.isNotEmpty()) { db.characters().upsertAll(chars); applied += chars.size }
 
             val localPersonas = db.personas().getAll().associateBy { it.id }
