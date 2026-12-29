@@ -1,0 +1,36 @@
+# Gradle / Android
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+captures/
+.cxx/
+.externalNativeBuild/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Keystores and secrets
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+
+# Node (server, milestone 8+)
+node_modules/
+npm-debug.log*
+coverage/

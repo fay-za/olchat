@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext policy:
+  - The default OLChat server (spacegd.online) and all its subdomains are HTTPS-only.
+  - Everything else defaults to HTTPS.
+  - Cleartext HTTP is needed only for user-entered local/LAN model servers (for example a home
+    Ollama host such as http://192.168.1.20:11434). Android's network security config cannot
+    express "private IP ranges only", so the app additionally enforces that rule in code
+    (CleartextPolicy interceptor): every http:// request must target a loopback/LAN/.local host,
+    otherwise it is rejected and the UI shows a warning.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">spacegd.online</domain>
+    </domain-config>
+</network-security-config>
