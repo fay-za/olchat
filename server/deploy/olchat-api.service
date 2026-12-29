@@ -10,7 +10,8 @@ User=olchat
 Group=olchat
 WorkingDirectory=/opt/olchat/server
 EnvironmentFile=/etc/olchat/olchat-api.env
-ExecStart=/usr/bin/node src/server.js
+# /usr/bin/env finds node wherever it is installed (e.g. /usr/bin/node or /usr/local/bin/node from NodeSource).
+ExecStart=/usr/bin/env node src/server.js
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
