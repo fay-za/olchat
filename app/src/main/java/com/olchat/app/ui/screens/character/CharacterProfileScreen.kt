@@ -60,6 +60,8 @@ import com.olchat.app.ui.components.CardBox
 import com.olchat.app.ui.components.ConfirmDialog
 import com.olchat.app.ui.components.EmptyState
 import com.olchat.app.ui.components.Pill
+import com.olchat.app.ui.util.shareBytes
+import com.olchat.app.ui.util.shareText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -119,6 +121,23 @@ class CharacterProfileViewModel @Inject constructor(
     fun delete(onDeleted: () -> Unit) {
         viewModelScope.launch { characters.delete(characterId); mirror.requestBackup(); onDeleted() }
     }
+
+    /** Character Card V2 export (PNG with the "chara" text chunk, or plain JSON). Never contains API keys. */
+    fun exportPng(onReady: (CharacterEntity, ByteArray) -> Unit) {
+        viewModelScope.launch {
+            val c = character.value ?: return@launch
+            val bytes = runCatching { characters.exportPng(characterId) }.getOrNull() ?: return@launch
+            onReady(c, bytes)
+        }
+    }
+
+    fun exportJson(onReady: (CharacterEntity, String) -> Unit) {
+        viewModelScope.launch {
+            val c = character.value ?: return@launch
+            val json = runCatching { characters.exportJson(characterId) }.getOrNull() ?: return@launch
+            onReady(c, json)
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -128,6 +147,7 @@ fun CharacterProfileScreen(navBack: () -> Unit, onEdit: (String) -> Unit, onOpen
     val scenarios by vm.allScenarios.collectAsState()
     val chats by vm.chatsForCharacter.collectAsState()
     val notice by vm.notice.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var scenarioPicker by remember { mutableStateOf(false) }
@@ -143,6 +163,8 @@ fun CharacterProfileScreen(navBack: () -> Unit, onEdit: (String) -> Unit, onOpen
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menu = false; vm.duplicate(false) { id -> onEdit(id) } })
                     DropdownMenuItem(text = { Text("Remix (keeps attribution to the original creator)") }, onClick = { menu = false; vm.duplicate(true) { id -> onEdit(id) } })
+                    DropdownMenuItem(text = { Text("Export card as PNG") }, onClick = { menu = false; vm.exportPng { c, bytes -> val name = c.name.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifBlank { "character" }; context.shareBytes("$name.png", "image/png", "Share ${c.name} card", bytes) } })
+                    DropdownMenuItem(text = { Text("Export card as JSON") }, onClick = { menu = false; vm.exportJson { c, json -> context.shareText("${c.name} — Character Card V2", json) } })
                     DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; confirmDelete = true })
                 }
             }

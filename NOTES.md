@@ -170,8 +170,106 @@ OLChat/
   font size, message spacing, show avatars) live in DataStore. Contrast warnings use WCAG ratio < 3.0 (advisory).
   Dynamic color (Material You, API 31+) injects `DynamicPalette` derived from the system scheme.
 
-## Milestone status
+## Tests (JVM unit tests — all passing: `./gradlew testDebugUnitTest`)
 
-- [x] M1 core code: providers, presets, secrets, settings — UI flows pending (this commit: core + tests)
-- [x] M2..M7 pure logic/tests partly in place (parser, prompt builder, scenario engine, card codec, theme catalog)
-- [ ] UI for M1–M7 (in progress)
+- `MessageParserTest` — every rule/example of section 6.3 (delimiters, outermost wins, bold, escapes, code spans,
+  apostrophes, curly quotes, multiline, empty segments, `5 * 3`, hidden markers, unclosed delimiters while
+  streaming and at the end) + `BoldText` splitting.
+- `MessageFormatTests.kt` — `StyleCheckTest` (first-person actions, unquoted speech, placeholders, numbers ignored),
+  `RevealTest` (word counting, 100 ms cadence with fake clock, skip, stop with partial text, prefix rendering,
+  `RevealPolicy`: instant on/off, animations disabled, only newest live message).
+- `GenerationPresetsTest` — preset values, reply length → max tokens, avoid-repetition mapping per provider,
+  clamping (Anthropic 0–1), Custom label rules, creativity slider, reasoning-model capability hiding, override
+  resolution order provider → character → chat, quick-sheet overrides.
+- `ProviderProtocolTest` — OpenAI/Ollama/Anthropic request-body mapping, SSE accumulator, stream event parsing,
+  model list parsing, error mapping & plain-language messages, cleartext policy, base-URL normalisation.
+- `ProviderStreamingTest` (MockWebServer) — real OkHttp streaming paths for Ollama NDJSON, OpenAI SSE (+ Bearer
+  header), OpenAI-compatible without a key, Anthropic SSE (`x-api-key`, `anthropic-version`, system extraction),
+  401/429/404 mapping, timeout mapped once with **no automatic retry** of a chat request, model lists and
+  `testConnection`, cleartext to public hosts blocked before any request.
+- `PromptAndScenarioTest.kt` — `PromptBuilderTest` (section order, optional sections, format rule toggle matrix,
+  pronouns/name fallback, group per-speaker rule, only-active-milestone leakage check, templates),
+  `ContextBudgetTest` (70% trigger, 55% target, min recent keep, near-limit flag), `ScenarioStateMachineTest`
+  (initial/advance/active-only, revert on delete/rewind, alternate swipe revert + re-complete, manual
+  complete/skip/reset, edited scenarios).
+- `CardAndThemeTest.kt` — Character Card V2 decode (extensions + V1 compat), encode round trip, PNG tEXt `chara`
+  embed/extract/replace with a real PNG, error handling; `ThemeCatalogTest` (built-ins readable, system theme,
+  custom + dynamic palette, automatic text styles, contrast warnings, JSON round trip + legacy/bare imports).
+- `TtsTest.kt` — `TtsCache` (keys, hits, LRU eviction, clear), `TtsChunker` (sentence + hard split),
+  ElevenLabs/OpenAI TTS wire format & error mapping via MockWebServer.
+- `MirrorAndEngineTest.kt` — `MirrorTest` (atomic temp-then-replace writes, manifest last, incremental writes,
+  stale file removal, full scan round trip incl. card/entity fidelity, corrupt + newer-schema files skipped and
+  reported, **API keys never in any saved file**, restore planning, last-write-wins merge with tombstones,
+  delete only-chats / everything), `ChatEngineTest` (streamed deltas → Done, prompt section order reaching the
+  provider, error → Failed/ProviderException, format rule disabled per character).
+
+UI tests (Compose) live in `app/src/androidTest/java/com/olchat/app/UiTests.kt` (message bubble rendering,
+long-press, reveal skip, generation panel presets/hidden controls). They compile
+(`./gradlew compileDebugAndroidTestKotlin`) but were **not run** — no emulator/device here. Run with
+`./gradlew connectedDebugAndroidTest`.
+
+Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
+
+## Milestone status (milestones 1–7 complete on branch `olchat-s`)
+
+- [x] M1 setup & providers: Gradle project, NOTES/.gitignore, Hilt + Navigation skeleton, Keystore secret store,
+  ChatProvider + Ollama/OpenAI/Anthropic/OpenAI-compatible (streaming, Stop, model lists, error mapping),
+  guided Add/Edit-provider flow with Test connection, beginner generation settings (+Advanced), unit tests.
+- [x] M2 local chat: Room model, characters + editor, Card V2 import/export (UI: import screen, export from
+  profile menu), personas, prompt builder, chat screen with streaming, alternate arrows + swipe/regenerate,
+  edit, delete, rewind + Undo, branch, multiple chats per character, pinned memories, tests.
+- [x] M3 message format: format rule in prompts, parser + tests, one-bubble styled rendering with four text
+  styles (in theme editor), show asterisks/quotes/new-line settings, "+" menu insert pair buttons, copy
+  message / copy dialogue only, Instant replies with reveal timing + tests, typing indicator, TalkBack
+  complete-message description, system animation-scale check.
+- [x] M4 layout & customization: bottom navigation (Home, Create, Chats, Settings) and all screens of 11.1,
+  built-in themes (light/dark/AMOLED + ocean/forest/sunset/lavender + follow system + Material You), custom
+  theme editor with live preview, contrast warnings, appearance settings, wallpapers (global + per character +
+  per chat), full settings structure. Server & Account sections are intentionally absent until M8 (no dead UI).
+- [x] M5 persistent storage: SAF folder mirror (`FolderFs`/`SafFolderFs`, atomic per-file writes, manifest,
+  debounced auto-save), restore flow (launch offer when DB empty; merge/replace when both have data), Auto
+  Backup rules (excluding `olchat_secrets.xml`), Data and storage screen (folder, size, change, backup now,
+  restore, auto-save, delete with typed DELETE + only-chats/everything), tests.
+- [x] M6 scenarios: data model, editor (add/edit/reorder/delete beats, pacing hints, linked character, order
+  mode, Try it), director prompt (active milestone only), completion marker strip + metadata, revert logic,
+  optional judge call, progress sheet with spoiler-safe default + reveal toggle, optional top-bar indicator,
+  manual complete/skip/reset, attach/detach/switch, tests.
+- [x] M7 text-to-speech: `RemoteTtsProvider` + ElevenLabs + OpenAI TTS + Android built-in engine, voice per
+  character with preview, audio cache with size limit + clear, chunked synthesis/playback, auto-speak when the
+  reveal starts, dialogue-only by default with "Also read actions", audio-focus pause/resume/stop, tests.
+- [ ] M8 backend/accounts/sync — not started (waiting for user confirmation to continue; stack confirmed:
+  Node.js + Fastify + mysql2 + bcryptjs + JWT + node:test).
+- [ ] M9 memory & group features: rolling summaries + context meter are already functional in the chat
+  (70%/55% budget, meter sheet); group-chat UI and voice calls are not built yet (model fields for group
+  chats and voice-call hooks exist).
+- [ ] M10 discovery, [ ] M11 polish/final docs.
+
+## Known limitations / not verified here
+
+- **No device/emulator**: no UI flow was executed. Compilation, unit tests, androidTest compilation and lint
+  are green. Manual testing on a real device is required (especially: SAF folder picker flows, Photo Picker,
+  speech engines, audio focus, streaming reveal behaviour, Material You dynamic colour).
+- **Android built-in TTS** (`TtsManager.playAndroid`) and **audio focus** could not be exercised on a JVM.
+- **FolderFs (SAF)**: DocumentFile has no atomic replace; writes use temp file → delete old → rename (documented
+  in `SafFolderFs.write`). Rename across the same parent directory is atomic on normal Android storage.
+- **Blur** on wallpaper images uses `Modifier.blur`, which is a no-op below Android 12 (noted in the UI).
+- **Cleartext**: base-config allows cleartext in XML (Android cannot restrict to private IPs there) but
+  `spacegd.online` (+subdomains) is explicitly HTTPS-only in the config, and `CleartextPolicy` + the OkHttp
+  interceptor reject `http://` to anything that is not loopback/private/LAN. Unit-tested.
+- **Flexible scenario order**: manual complete/skip may target any beat in both modes; the character always
+  works on the first unfinished beat, and a single `[[milestone_done]]` marker completes the active beat.
+- **Transcript/settings JSON import**: transcripts can be shared as text/JSON and everything (incl. settings,
+  chats, characters, themes) is exported/imported through the folder mirror. A separate "import transcript"
+  UI is not implemented.
+- Chat export/share never includes hidden scenario instructions or API keys (system prompt is not exported).
+- Version: `versionCode 7`, `versionName "0.7.0"` reflects milestones 1–7.
+
+## Notes for the next session (milestone 8+)
+
+- `RestoreOffer.MERGE_OR_REPLACE` is offered from Settings → Data and storage and when choosing a folder that
+  already has data (a launch auto-prompt only fires when the DB is empty, to avoid nagging every start).
+- Server/Account settings entries should be added to `SettingsScreen` and `Routes` when M8 lands.
+- `ProviderConfigRepository.resolveFor` is the single place implementing chat > character > global priority.
+- `ChatRepository.storeReply` is the single place that turns raw model output into stored messages and
+  reconciles scenario state; reuse it for group chats / voice calls (voice calls ignore Instant replies).
+
