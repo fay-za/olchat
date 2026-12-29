@@ -8,5 +8,5 @@
     <path
         android:fillColor="#FFFFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M27,54 a27,11.5 0 1,0 54,0 a27,11.5 0 1,0 -54,0 Z M34.2,54 a19.8,6.2 0 1,1 39.6,0 a19.8,6.2 0 1,1 -39.6,0 Z" />
+        android:pathData="M32.4,54 a21.6,9.2 0 1,0 43.2,0 a21.6,9.2 0 1,0 -43.2,0 Z M38.16,54 a15.84,4.96 0 1,1 31.68,0 a15.84,4.96 0 1,1 -31.68,0 Z" />
 </vector>
