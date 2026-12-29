@@ -97,7 +97,7 @@ object SyncMapper {
     fun fromRemote(r: RemoteChat, local: ChatEntity? = null): ChatEntity = ChatEntity(
         id = r.id, characterIds = r.characterIds, personaId = r.personaId, title = r.title, providerConfigId = r.providerConfigId,
         model = r.model, generationOverrides = r.generationOverrides, wallpaperOverride = r.wallpaperOverride,
-        scenarioId = r.scenarioId, summaryText = r.summaryText, summarizedUpToMessageId = r.summarizedUpToMessageId,
+        scenarioId = r.scenarioId, sharedGroupId = local?.sharedGroupId, summaryText = r.summaryText, summarizedUpToMessageId = r.summarizedUpToMessageId,
         createdAt = r.createdAt, updatedAt = r.updatedAt, deleted = r.deleted,
     )
 
@@ -111,7 +111,9 @@ object SyncMapper {
     fun fromRemote(r: RemoteMessage, local: MessageEntity? = null): MessageEntity = MessageEntity(
         id = r.id, chatId = r.chatId, role = runCatching { MessageRole.valueOf(r.role.uppercase()) }.getOrDefault(MessageRole.USER),
         characterId = r.characterId, sortIndex = r.sortIndex, alternates = r.alternates, selectedAlternateIndex = r.selectedAlternateIndex,
-        alternateMeta = r.alternateMeta, createdAt = r.createdAt, updatedAt = r.updatedAt, deleted = r.deleted,
+        alternateMeta = r.alternateMeta,
+        senderName = local?.senderName, synced = local?.synced ?: true, sharedSeq = local?.sharedSeq ?: 0,
+        createdAt = r.createdAt, updatedAt = r.updatedAt, deleted = r.deleted,
     )
 
     // ---- pinned memories ----

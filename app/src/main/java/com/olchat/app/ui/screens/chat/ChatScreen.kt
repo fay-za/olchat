@@ -332,9 +332,11 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         items(messages, key = { it.id }) { m ->
-                            val isUser = m.role == MessageRole.USER
-                            val ch = if (isUser) null else characters.firstOrNull { it.id == m.characterId } ?: characters.firstOrNull()
-                            val name = if (isUser) (persona?.name?.takeIf { it.isNotBlank() } ?: "You") else (ch?.name ?: "Character")
+                            // In shared group chats a friend's text message has senderName set: render it as an incoming bubble
+                            // under their name (own messages keep senderName == null).
+                            val isUser = m.role == MessageRole.USER && m.senderName == null
+                            val ch = if (m.role != MessageRole.CHARACTER) null else characters.firstOrNull { it.id == m.characterId } ?: characters.firstOrNull()
+                            val name = if (m.role == MessageRole.USER) (m.senderName ?: persona?.name?.takeIf { it.isNotBlank() } ?: "You") else (ch?.name ?: "Character")
                             val isLatestCharacter = !isUser && m.id == lastCharacterId && m.role == MessageRole.CHARACTER
                             val isRevealing = reveal?.messageId == m.id
                             val isSpeaking = playback.messageId == m.id && playback.phase != PlaybackPhase.IDLE
@@ -440,9 +442,11 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
     when (open) {
         ChatSheet.MENU -> ChatMenuSheet(
             onDismiss = { sheet = null },
+            showInviteFriends = characters.size > 1,
             onSelect = { target ->
                 sheet = null
                 when (target) {
+                    MenuTarget.INVITE_FRIENDS -> vm.openInviteSheet()
                     MenuTarget.SETTINGS -> sheet = ChatSheet.SETTINGS
                     MenuTarget.PINNED -> sheet = ChatSheet.PINNED
                     MenuTarget.SCENARIO -> sheet = ChatSheet.SCENARIO
@@ -502,6 +506,7 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
         com.olchat.app.ui.components.ConfirmDialog("Delete chat", "Delete “$chatTitle” and all of its messages? This cannot be undone from the app.", "Delete chat", destructive = true, onConfirm = { vm.deleteChat { nav.popBackStack() } }, onDismiss = { confirmDeleteChat = false })
     }
     VoiceCallOverlay(vm, characters, messages, persona?.name)
+    InviteFriendsDialog(vm, onOpenFriends = { vm.closeInviteSheet(); nav.navigate(com.olchat.app.ui.navigation.Routes.SETTINGS_FRIENDS) })
 }
 
 private fun copyToClipboard(context: android.content.Context, label: String, text: String) {

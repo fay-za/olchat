@@ -30,6 +30,7 @@ import com.olchat.app.ui.screens.character.CharacterProfileScreen
 import com.olchat.app.ui.screens.chat.ChatScreen
 import com.olchat.app.ui.screens.discover.CreatorScreen
 import com.olchat.app.ui.screens.discover.DiscoverCharacterScreen
+import com.olchat.app.ui.screens.friends.FriendsScreen
 import com.olchat.app.ui.screens.group.GroupChatScreen
 import com.olchat.app.ui.screens.home.ChatsScreen
 import com.olchat.app.ui.screens.home.CreateScreen
@@ -84,6 +85,7 @@ object Routes {
     const val SETTINGS_GENERAL = "settings/general"
     const val SETTINGS_ACCOUNT = "settings/account"
     const val SETTINGS_SERVER = "settings/server"
+    const val SETTINGS_FRIENDS = "settings/friends"
 }
 
 private val bottomRoutes = setOf(Routes.HOME, Routes.CREATE, Routes.CHATS, Routes.SETTINGS)
@@ -167,6 +169,7 @@ fun OLChatNavHost(nav: NavHostController, modifier: Modifier = Modifier, homeBan
                     onOpenGeneral = { nav.navigate(Routes.SETTINGS_GENERAL) },
                     onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
                     onOpenServer = { nav.navigate(Routes.SETTINGS_SERVER) },
+                    onOpenFriends = { nav.navigate(Routes.SETTINGS_FRIENDS) },
                 )
             }
         }
@@ -231,6 +234,12 @@ fun OLChatNavHost(nav: NavHostController, modifier: Modifier = Modifier, homeBan
         composable(Routes.SETTINGS_DATA) { DataStorageScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.SETTINGS_GENERAL) { GeneralSettingsScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.SETTINGS_ACCOUNT) { AccountScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.SETTINGS_FRIENDS) {
+            FriendsScreen(
+                onBack = { nav.popBackStack() }, onOpenChat = { id -> nav.navigate(Routes.chat(id)) },
+                onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
+            )
+        }
         composable(Routes.SETTINGS_SERVER) { ServerSettingsScreen(onBack = { nav.popBackStack() }, onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) }) }
     }
 }

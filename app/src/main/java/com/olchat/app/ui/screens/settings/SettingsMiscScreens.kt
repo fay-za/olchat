@@ -126,7 +126,7 @@ class SettingsViewModel @Inject constructor(private val settingsRepo: SettingsRe
 fun SettingsScreen(
     onOpenProviders: () -> Unit, onOpenCharacters: () -> Unit, onOpenVoice: () -> Unit, onOpenAppearance: () -> Unit,
     onOpenData: () -> Unit, onOpenGeneral: () -> Unit, onOpenAccount: () -> Unit = {}, onOpenServer: () -> Unit = {},
-    vm: SettingsHomeViewModel = hiltViewModel(),
+    onOpenFriends: () -> Unit = {}, vm: SettingsHomeViewModel = hiltViewModel(),
 ) {
     val settings by vm.settings.collectAsState()
     val personas by vm.personaList.collectAsState()
@@ -156,6 +156,10 @@ fun SettingsScreen(
         CardBox(modifier = Modifier.padding(vertical = 4.dp), onClick = onOpenData) {
             Text("Data and storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text("Folder backup that survives uninstalling, restore, delete saved data", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        CardBox(modifier = Modifier.padding(vertical = 4.dp), onClick = onOpenFriends) {
+            Text("Friends", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Mutual friends, friend requests and group chat invitations", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         CardBox(modifier = Modifier.padding(vertical = 4.dp), onClick = onOpenAccount) {
             Text("Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

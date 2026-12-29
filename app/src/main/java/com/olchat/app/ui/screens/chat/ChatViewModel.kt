@@ -25,6 +25,9 @@ import com.olchat.app.data.repository.ProviderConfigRepository
 import com.olchat.app.data.repository.ReplyGenerator
 import com.olchat.app.data.repository.RewindResult
 import com.olchat.app.data.repository.ScenarioRepository
+import com.olchat.app.data.server.FriendUser
+import com.olchat.app.data.server.ServerException
+import com.olchat.app.data.server.SocialRepository
 import com.olchat.app.data.settings.AppSettings
 import com.olchat.app.data.settings.SettingsRepository
 import com.olchat.app.data.storage.FileStore
@@ -70,7 +73,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -126,6 +131,7 @@ class ChatViewModel @Inject constructor(
     private val mirror: MirrorManager,
     private val files: FileStore,
     private val syncRepo: com.olchat.app.data.server.SyncRepository,
+    private val socialRepo: SocialRepository,
 ) : ViewModel() {
 
     val chatId: String = checkNotNull(savedStateHandle.get<String>("chatId"))
@@ -197,6 +203,68 @@ class ChatViewModel @Inject constructor(
         const val FADE_OUT_HANDOVER_MS = 170L
     }
 
+    init {
+        // Shared group chats: while this chat is open, poll the server for friends' messages and upload local ones.
+        viewModelScope.launch {
+            val shared = chat.filterNotNull().map { it.sharedGroupId != null }.distinctUntilChanged().first { it }
+            if (!shared) return@launch
+            while (isActive) {
+                runCatching { socialRepo.syncSharedChat(chatId) }
+                delay(4000)
+            }
+        }
+    }
+
+    // ----- invite friends to this group chat (shared group) -----
+
+    data class InviteUi(
+        val open: Boolean = false, val loading: Boolean = false, val groupReady: Boolean = false,
+        val friends: List<FriendUser> = emptyList(), val invited: Set<String> = emptySet(), val inviting: String? = null,
+        val error: String? = null, val info: String? = null,
+    )
+
+    private val _invite = MutableStateFlow(InviteUi())
+    val invite: StateFlow<InviteUi> = _invite.asStateFlow()
+
+    /** Opens the invite sheet: makes this group chat a shared group (idempotent) and loads your mutual friends. */
+    fun openInviteSheet() {
+        val c = chat.value ?: return
+        if (c.characterIds.size < 2) { _info.value = "Inviting friends works in a group chat (two or more characters)."; return }
+        _invite.value = InviteUi(open = true, loading = true, invited = _invite.value.invited)
+        viewModelScope.launch {
+            runCatching {
+                if (!socialRepo.isSignedIn()) throw ServerException(401, "signed_out", "Sign in under Settings → Account to invite friends.")
+                socialRepo.ensureSharedGroup(c, characters.value)
+                socialRepo.friends()
+            }.onSuccess { res ->
+                _invite.value = _invite.value.copy(
+                    loading = false, groupReady = true, friends = res.friends, error = null,
+                    info = if (res.friends.isEmpty()) null else "Pick mutual friends to invite. Each friend sees it in Settings → Friends → Group invitations.",
+                )
+                runCatching { socialRepo.syncSharedChat(chatId) }
+            }.onFailure { e ->
+                _invite.value = _invite.value.copy(loading = false, error = (e as? ServerException)?.message ?: e.message ?: "Could not open invitations.")
+            }
+        }
+    }
+
+    fun inviteFriend(userId: String) {
+        val st = _invite.value
+        if (st.inviting != null) return
+        val gid = chat.value?.sharedGroupId ?: run { _invite.value = st.copy(error = "The shared group is not ready yet. Close the sheet and try again."); return }
+        _invite.value = st.copy(inviting = userId, error = null, info = null)
+        viewModelScope.launch {
+            runCatching { socialRepo.invite(gid, userId) }
+                .onSuccess {
+                    val name = _invite.value.friends.firstOrNull { it.id == userId }?.username ?: "Friend"
+                    _invite.value = _invite.value.copy(inviting = null, invited = _invite.value.invited + userId, info = "Invited $name. They'll find it under Settings → Friends → Group invitations.")
+                }
+                .onFailure { e -> _invite.value = _invite.value.copy(inviting = null, error = (e as? ServerException)?.message ?: e.message ?: "Could not invite that friend.") }
+        }
+    }
+
+    fun closeInviteSheet() { _invite.value = _invite.value.copy(open = false, error = null, info = null) }
+
     // ----- generation -----
 
     /**
@@ -210,6 +278,7 @@ class ChatViewModel @Inject constructor(
         savedStateHandle[draftKey] = ""
         viewModelScope.launch {
             chatRepo.addMessage(chatId, MessageRole.USER, text)
+            if (chat.value?.sharedGroupId != null) viewModelScope.launch { runCatching { socialRepo.syncSharedChat(chatId) } }
             launchGeneration(regenerateId = null)
         }
     }
@@ -309,6 +378,7 @@ class ChatViewModel @Inject constructor(
         }
         mirror.requestBackup()
         viewModelScope.launch { syncRepo.syncSilently() }
+        if (chat.value?.sharedGroupId != null) viewModelScope.launch { runCatching { socialRepo.syncSharedChat(chatId) } }
         replySignal.trySend(Unit)
     }
 

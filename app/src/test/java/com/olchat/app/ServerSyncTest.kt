@@ -251,7 +251,8 @@ class SyncMapperTest {
         val s = ScenarioEntity(id = "s1", title = "Quest", description = "d", characterId = "c1", milestones = listOf(Milestone("m1", "A", "happen", "note", 2, 5)), orderMode = ScenarioOrder.FLEXIBLE, createdAt = 1, updatedAt = 2, deleted = true)
         assertEquals(s, SyncMapper.fromRemote(SyncMapper.toRemote(s), null))
         val m = MessageEntity(id = "m1", chatId = "c1", role = MessageRole.CHARACTER, characterId = "ch1", sortIndex = 4, alternates = listOf("a", "b"), selectedAlternateIndex = 1, createdAt = 1, updatedAt = 2)
-        assertEquals(m, SyncMapper.fromRemote(SyncMapper.toRemote(m), null))
+        assertEquals(m, SyncMapper.fromRemote(SyncMapper.toRemote(m), m)) // local-only fields (synced/sharedSeq/senderName) come from the local copy
+        assertEquals(true, SyncMapper.fromRemote(SyncMapper.toRemote(m), null).synced) // pulled messages never enter the shared outbox
         val st = ChatScenarioStateEntity(id = "st1", chatId = "c1", scenarioId = "s1", progress = listOf(MilestoneProgress("m1", MilestoneStatus.COMPLETED, "m1", 1)), judgeCounter = 3, createdAt = 1, updatedAt = 2)
         assertEquals(st, SyncMapper.fromRemote(SyncMapper.toRemote(st), null))
         val pin = PinnedMemoryEntity(id = "pin1", chatId = "c1", text = "tea", sourceMessageId = "m1", createdAt = 1, updatedAt = 2)

@@ -206,6 +206,8 @@ OLChat/
 
 - `PromptAndScenarioTest.kt` also has `GroupDirectorTest` — round-robin group turn-taking, `@Name` mentions
   (case-insensitive, unknown mention ignored), history prefixes only in group chats, group prompt section.
+- `SocialTest.kt` — `SocialMapperTest` (group character → private local copy with same id, chat uses group id as chat/sharedGroupId, message mapping for own/friend/character messages, shared-chat ordering by seq then outbox), `SocialApiTest` (MockWebServer routes/payloads for friends, search, group create/invite/accept/decline/cancel, message polling and posting).
+- `SwipeGestureTest.kt` — slop, swipe-left next/regenerate rules, generating guard, swipe-right previous only, drag fade floor, incoming slide-in side.
 - `ServerSyncTest.kt` — `AvatarUploadTest` (avatar data URL round trip + validation, ~16 KB compression planner, RemoteCharacter card.avatarData decode), `ServerApiTest` (MockWebServer: register + invite code, error envelope mapping, 401 →
   refresh → retry with token rotation, failed refresh clears the session, sync push/pull round trip, logout,
   health/unreachable server, URL validation, discovery queries signed out/in, like/unlike/comment/follow/
@@ -223,7 +225,7 @@ long-press, reveal skip, generation panel presets/hidden controls). They compile
 
 Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
 
-## Milestone status (milestones 1–11 complete on branch `olchat-s`)
+## Milestone status (milestones 1–11 + 0.12.0 social update)
 
 - [x] M1 setup & providers: Gradle project, NOTES/.gitignore, Hilt + Navigation skeleton, Keystore secret store,
   ChatProvider + Ollama/OpenAI/Anthropic/OpenAI-compatible (streaming, Stop, model lists, error mapping),
@@ -270,8 +272,40 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   creator profile + their characters, "Chat with" imports a private local copy linked by `serverId` and opens a
   chat, "Add to library" only imports); publish/unpublish/update-public-copy from the local character profile
   when signed in. Room v2 migration adds `characters.serverId`.
+- [x] 0.12.0 social update (post-milestone feature release):
+  - **Friends (mutual)**: server `friend_requests` + `friendships` (migration `002_social.sql`); endpoints
+    `GET /friends`, `GET /users/search?q=`, `POST /friends/requests` (by username; sending to someone who already
+    asked you auto-accepts), `POST /friends/requests/:id/accept|decline` (sender cancels with decline),
+    `DELETE /friends/:userId`; creator profiles now include `isFriend`. App: Settings → Friends screen (search &
+    add, incoming/outgoing requests, friends list with remove, group invitations) + Settings root "Friends" card.
+  - **Shared group chats**: server tables `group_chats`, `group_chat_members`, `group_chat_characters`,
+    `group_chat_invites`, `group_chat_messages` (auto-increment `seq` for polling). Endpoints under `/groups`
+    (create idempotent with the chat's UUID, list, get, rename, leave, messages `?since=<seq>` + idempotent POST
+    with client UUID, invites list/create/accept/decline/cancel); invites are allowed only between mutual friends.
+    App: group chat menu → "Invite friends to this group" creates the shared group (same id as the local chat,
+    character roster uploaded with the same character ids) and lists mutual friends to invite. Invited friends
+    accept in Settings → Friends → Group chat invitations: the group's characters are imported as private local
+    copies with the same ids, the chat is created with `sharedGroupId = group id`, and history is imported.
+    While a shared chat is open, the app polls every 4 s: it pushes local messages not yet on the server (`synced=false`
+    outbox, including AI replies generated on this device) and pulls newer messages by `seq`; ordering is by `seq`
+    with pending outbox messages at the end. Other members' text messages are stored with `senderName` and shown as
+    incoming bubbles under their username. Room v3 migration adds `chats.sharedGroupId`, `messages.senderName`,
+    `messages.synced`, `messages.sharedSeq` (local-only fields preserved across personal sync).
+  - **Published characters hidden from their author**: server filters the viewer's own public characters out of
+    `/characters`, `/feed` and `/characters/:id/similar`, and `/users/:id/characters` is empty for the author; the
+    Discover client also drops `creatorId == me`. Authors keep using their local character.
+  - **Chat opens the latest chat**: the Chat button on a character profile (and Discover's "Chat with …") opens the
+    most recent one-on-one chat with that character; a new chat is created only when none exists (the explicit
+    "Start a chat with a scenario…" action still creates a new chat).
+  - **Swipe animation**: dragging the newest character bubble moves it with the finger and fades it; past the
+    threshold the old answer slides off left while fading out, then the next alternate or a regenerated reply fades
+    and slides in from the right (right swipe to the previous alternate mirrors it). If generation ends with no new
+    text, the old bubble returns. Pure rules in `domain/chat/SwipeGesture.kt` (tested), animation state in
+    `ui/screens/chat/SwipeBubbleState.kt`.
+  - **Server redeploy needed for 0.12.0**: copy the updated `server/` code, run `npm run migrate` (applies
+    `002_social.sql`), restart `olchat-api`.
 - [x] M11 polish/final docs: README, SETUP (server deployment, speech-to-text/voice calls, troubleshooting),
-  NOTES, version `0.11.3` (versionCode 14), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
+  NOTES, version `0.12.0` (versionCode 15), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
   integration test skipped here).
 
 ## Known limitations / not verified here
@@ -324,8 +358,17 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   provider; call mode waits for playback to finish (up to 5 minutes) before listening again.
 - Group chats: speaker choice is deterministic (mention or rotation) — no AI "director" call. Regenerating or
   continuing keeps the same speaker; rewinds/branches work as in one-on-one chats.
+- **Shared group chats (0.12.0, unverified on a device)**: sync happens only while the chat is open (4 s polling, no
+  push notifications/background sync). Each member's app uploads the selected text of its own messages; edits,
+  deletes, rewinds, regenerated alternates and pinned memories are NOT propagated to other members, and only the
+  newest selected alternate travels. The character roster is a snapshot from when the group was shared; later
+  character edits, new characters or removed characters are not synced. Accepting an invite imports the roster as
+  private local copies (by id) and the chat id equals the group id. The group owner leaving closes the group for
+  everyone; there is no UI to leave a shared group yet (API only). A friend who accepts on a second device re-imports
+  the same group/characters by id. The server `002_social.sql` migration and new routes are covered by the in-memory
+  server tests, not executed against MySQL here.
 - Error banner on the character profile is reused for publish notices (shown in error colour).
-- Version: `versionCode 14`, `versionName "0.11.3"` reflects milestones 1–11 plus the 0.11.1 API-key fix, the 0.11.2 image-picker fix and the 0.11.3 published-avatar upload.
+- Version: `versionCode 15`, `versionName "0.12.0"` adds friends (mutual), shared group chats with friend invitations, animated swipe-to-next-answer, hidden own published copies in Discover, Chat opening the latest chat, and the 0.11.x fixes.
 
 ## Notes for the next session
 

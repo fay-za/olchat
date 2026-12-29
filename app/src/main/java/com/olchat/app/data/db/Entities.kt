@@ -90,6 +90,8 @@ data class ChatEntity(
     val generationOverrides: GenerationOverrides? = null,
     val wallpaperOverride: WallpaperConfig? = null,
     val scenarioId: String? = null,
+    /** Server id of the shared group chat when this group chat is shared with friends (null = local only). */
+    val sharedGroupId: String? = null,
     /** Rolling summary of messages older than [summarizedUpToMessageId]. */
     val summaryText: String = "",
     val summarizedUpToMessageId: String? = null,
@@ -116,6 +118,12 @@ data class MessageEntity(
     val selectedAlternateIndex: Int = 0,
     /** Parallel to [alternates]. */
     val alternateMeta: List<AlternateMeta> = emptyList(),
+    /** Display name of another member who wrote this USER message in a shared group chat (null = written by you). */
+    val senderName: String? = null,
+    /** Shared group chats: true once this message exists on the server (false = waiting in the outbox). */
+    val synced: Boolean = false,
+    /** Shared group chats: server sequence number (0 = not on the server yet). Used to poll for newer messages. */
+    val sharedSeq: Long = 0,
     val createdAt: Long,
     val updatedAt: Long,
     val deleted: Boolean = false,

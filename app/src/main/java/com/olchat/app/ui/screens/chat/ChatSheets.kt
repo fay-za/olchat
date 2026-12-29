@@ -66,7 +66,7 @@ import com.olchat.app.ui.components.SectionHeader
 import com.olchat.app.ui.components.SettingClick
 import kotlinx.coroutines.launch
 
-enum class MenuTarget { SETTINGS, QUICK, PINNED, SCENARIO, CONTEXT, RENAME, SHARE_TEXT, SHARE_JSON, DELETE }
+enum class MenuTarget { SETTINGS, QUICK, PINNED, SCENARIO, CONTEXT, INVITE_FRIENDS, RENAME, SHARE_TEXT, SHARE_JSON, DELETE }
 enum class MessageAction { EDIT, COPY, COPY_DIALOGUE, SPEAK, REGENERATE, REWIND, BRANCH, PIN, DELETE }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,7 +82,7 @@ private fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun ChatMenuSheet(onDismiss: () -> Unit, onSelect: (MenuTarget) -> Unit) {
+fun ChatMenuSheet(onDismiss: () -> Unit, onSelect: (MenuTarget) -> Unit, showInviteFriends: Boolean = false) {
     Sheet(onDismiss) {
         Text("Chat menu", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp))
         SettingClick("Chat settings", "Persona, provider, model, wallpaper, overrides") { onSelect(MenuTarget.SETTINGS) }
@@ -90,6 +90,7 @@ fun ChatMenuSheet(onDismiss: () -> Unit, onSelect: (MenuTarget) -> Unit) {
         SettingClick("Pinned memories", "Facts that are always sent to the model") { onSelect(MenuTarget.PINNED) }
         SettingClick("Scenario", "Story progress, attach or detach a scenario") { onSelect(MenuTarget.SCENARIO) }
         SettingClick("Context meter", "How full the model's memory is") { onSelect(MenuTarget.CONTEXT) }
+        if (showInviteFriends) SettingClick("Invite friends to this group", "Share this group chat with your mutual friends on the server") { onSelect(MenuTarget.INVITE_FRIENDS) }
         SettingClick("Rename chat") { onSelect(MenuTarget.RENAME) }
         SettingClick("Share transcript (text)", "Never includes scenario instructions or API keys") { onSelect(MenuTarget.SHARE_TEXT) }
         SettingClick("Share transcript (JSON)") { onSelect(MenuTarget.SHARE_JSON) }

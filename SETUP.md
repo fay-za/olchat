@@ -256,7 +256,31 @@ field are always available.
 
 ---
 
-## 7. Troubleshooting
+## 7. Friends and shared group chats
+
+Friendships are **mutual**: you send a request by username, the other person accepts, and only then are you friends.
+
+1. Both people need an account on the same server (Settings → Account). Server owners upgrading from 0.11.x must
+   redeploy the `server/` code, run `npm run migrate` (applies `002_social.sql`) and restart `olchat-api`.
+2. Settings → **Friends**: search a username (2+ characters) → **Add friend**. Incoming requests show **Accept /
+   Decline**; sent requests can be cancelled; friends can be removed. A request sent to someone who already asked you
+   becomes a friendship immediately.
+3. Open a group chat (two or more characters, created from Create → Group chat) → menu (⋮) → **Invite friends to
+   this group** → tap **Invite** next to mutual friends. The first invite turns the chat into a shared group (same id,
+   characters uploaded as a roster); only mutual friends can be invited.
+4. The invited friend gets it under Settings → **Friends → Group chat invitations** → **Accept & join**. Their app
+   imports the group's characters (private local copies with the same ids) and the chat history, then opens the chat.
+5. While a shared chat is open, the app checks the server every few seconds: messages you send and AI replies
+   generated on your device are uploaded; friends' messages and their characters' replies appear automatically. Other
+   members' text lines show under their username on the left.
+
+Limitations: sync only runs while the chat screen is open on at least one member's device (no notifications); edits,
+deletes, rewinds and swipe-regenerated alternates stay local to the device that made them; the character roster is
+not updated after sharing; leaving a shared group is API-only for now (the owner leaving closes it for everyone).
+
+---
+
+## 8. Troubleshooting
 
 | Symptom | Likely cause and fix |
 |---|---|
@@ -284,4 +308,6 @@ field are always available.
 | Can't like/comment/follow/publish | Those need an account: Settings → Account → sign in. Browsing Discover works without an account. |
 | Group chat answers from the wrong character | Write `@Name` (the character's name) in your message to pick who answers next; otherwise the characters take turns in order. |
 | Voice call does not hear me | Check that microphone permission is allowed (tap the mic button to be asked again), that no other app is using the mic, and that an Android speech-recognition service is enabled under Settings → System → Languages & input → On-device/voice input. You can always type in the call screen. |
-| Published character has no picture | Public character avatars are not uploaded to the server yet; the directory shows an initials avatar. |
+| Friend invite says "You can only invite your friends" | Friendships must be mutual first: Settings → Friends → add each other, then invite again from the group chat menu. |
+| A shared group chat doesn't update on my friend's phone | Both apps must be signed in to the same server, and the chat has to be open (it syncs every few seconds while visible). Check the invite was accepted and the server was updated to the 0.12.0 release (`npm run migrate`). |
+| My own published character is missing from Discover | That's intentional: published copies are hidden from their author, who keeps using the local character. Other accounts still see it. |

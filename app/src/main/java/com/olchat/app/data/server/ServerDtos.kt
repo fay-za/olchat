@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonElement
 data class ServerUser(
     val id: String = "", val username: String = "", val email: String? = null, val isAdmin: Boolean = false, val createdAt: Long = 0,
     // present on public creator profiles
-    val publicCharacters: Int = 0, val followers: Int = 0, val following: Int = 0, val isFollowing: Boolean = false, val isMe: Boolean = false,
+    val publicCharacters: Int = 0, val followers: Int = 0, val following: Int = 0, val isFollowing: Boolean = false, val isMe: Boolean = false, val isFriend: Boolean = false,
 )
 
 @Serializable
@@ -172,3 +172,67 @@ data class ServerComment(
 
 @Serializable
 data class CommentPage(val items: List<ServerComment> = emptyList(), val total: Int = 0, val hasMore: Boolean = false)
+
+// ---------- friends & shared group chats (0.12.0) ----------
+
+@Serializable
+data class FriendUser(val id: String = "", val username: String = "", val since: Long = 0)
+
+@Serializable
+data class FriendRequest(
+    val id: String = "", val fromUserId: String = "", val fromUsername: String = "", val toUserId: String = "", val toUsername: String = "", val createdAt: Long = 0,
+)
+
+@Serializable
+data class FriendsResponse(
+    val friends: List<FriendUser> = emptyList(), val incoming: List<FriendRequest> = emptyList(), val outgoing: List<FriendRequest> = emptyList(),
+)
+
+@Serializable
+data class FriendRequestResult(val status: String = "", val friend: FriendUser? = null, val request: FriendRequest? = null)
+
+@Serializable
+data class UserSearchItem(
+    val id: String = "", val username: String = "", val isFriend: Boolean = false, val hasIncomingRequest: Boolean = false, val hasOutgoingRequest: Boolean = false,
+)
+
+@Serializable
+data class UserSearchResponse(val items: List<UserSearchItem> = emptyList())
+
+@Serializable
+data class GroupCharacterDto(
+    val id: String = "", val name: String = "", val description: String = "", val personality: String = "", val pronouns: String = "none", val greeting: String = "",
+)
+
+@Serializable
+data class GroupMemberDto(val id: String = "", val username: String = "", val role: String = "member")
+
+@Serializable
+data class GroupMessageDto(
+    val id: String = "", val groupId: String = "", val senderId: String? = null, val senderName: String = "", val role: String = "USER",
+    val characterId: String? = null, val text: String = "", val seq: Long = 0, val createdAt: Long = 0,
+)
+
+@Serializable
+data class GroupDto(
+    val id: String = "", val name: String = "", val ownerId: String = "", val createdAt: Long = 0, val updatedAt: Long = 0,
+    val members: List<GroupMemberDto> = emptyList(), val characters: List<GroupCharacterDto> = emptyList(), val messages: List<GroupMessageDto> = emptyList(),
+)
+
+@Serializable
+data class GroupListResponse(val items: List<GroupDto> = emptyList())
+
+@Serializable
+data class GroupMessagesResponse(val items: List<GroupMessageDto> = emptyList())
+
+@Serializable
+data class GroupInviteDto(
+    val id: String = "", val groupId: String = "", val groupName: String = "", val inviterName: String = "", val toUserId: String = "",
+    val createdAt: Long = 0, val memberCount: Int = 0, val characterNames: List<String> = emptyList(),
+)
+
+@Serializable
+data class GroupInviteListResponse(val items: List<GroupInviteDto> = emptyList())
+
+@Serializable
+data class SharedGroupCreateRequest(val id: String, val name: String, val characters: List<GroupCharacterDto>)

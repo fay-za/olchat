@@ -17,6 +17,8 @@ cooldowns or waiting rooms.
   comment, follow creators, and chat with any character as a private local copy.
 - Group chats: several characters in one conversation; they take turns or answer `@Name` mentions.
 - Hands-free voice calls: replies are read aloud, the mic listens, and you can type instead at any time.
+- Friends (mutual, by username) and shared group chats: invite friends from a group chat; everyone sees the same
+  characters, messages and AI replies while the chat is open on their device.
 
 See [SETUP.md](SETUP.md) for step-by-step build, Ollama, cloud provider and troubleshooting instructions.
 Developer notes (commands, toolchain, architecture decisions, test inventory) are in [NOTES.md](NOTES.md).
@@ -29,6 +31,6 @@ Quick build (JDK 17 + Android SDK required):
 ./gradlew lintDebug
 ```
 
-Status: milestones 1–11 are implemented on branch `olchat-s` (version 0.11.0). The self-hosted server lives
+Status: milestones 1–11 plus the 0.12.0 social release are implemented on `main` (version 0.12.0). The self-hosted server lives
 in [server/](server/README.md) (Node.js + Fastify + MySQL). OLChat is free: no paywalls, subscriptions, message
 limits, cooldowns or waiting rooms anywhere in the app or server.

@@ -232,6 +232,68 @@ class ServerApi @Inject constructor(
 
     suspend fun deleteRemoteCharacter(serverId: String) { requireSignIn(); authed { base, token -> Request.Builder().url("$base/characters/${enc(serverId)}").header("Authorization", "Bearer $token").delete().build() } }
 
+    // ---------- friends (mutual) ----------
+
+    suspend fun friends(): FriendsResponse = decodeOrThrow(publicGet("/friends"))
+
+    suspend fun searchUsers(q: String): List<UserSearchItem> = decodeOrThrow<UserSearchResponse>(publicGet("/users/search?q=${enc(q)}")).items
+
+    suspend fun sendFriendRequest(username: String): FriendRequestResult {
+        requireSignIn()
+        return decodeOrThrow(authed { base, token -> jsonRequest("POST", "$base/friends/requests", token, json.encodeToString(mapOf("username" to username))) })
+    }
+
+    suspend fun acceptFriendRequest(id: String): FriendRequestResult {
+        requireSignIn()
+        return decodeOrThrow(authed { base, token -> jsonRequest("POST", "$base/friends/requests/${enc(id)}/accept", token, "{}") })
+    }
+
+    suspend fun declineFriendRequest(id: String) {
+        requireSignIn(); authed { base, token -> jsonRequest("POST", "$base/friends/requests/${enc(id)}/decline", token, "{}") }
+    }
+
+    suspend fun removeFriend(userId: String) {
+        requireSignIn(); authed { base, token -> Request.Builder().url("$base/friends/${enc(userId)}").header("Authorization", "Bearer $token").delete().build() }
+    }
+
+    // ---------- shared group chats ----------
+
+    suspend fun createSharedGroup(id: String, name: String, characters: List<GroupCharacterDto>): GroupDto {
+        requireSignIn()
+        val body = json.encodeToString(SharedGroupCreateRequest(id = id, name = name, characters = characters))
+        return decodeOrThrow(authed { base, token -> jsonRequest("POST", "$base/groups", token, body) })
+    }
+
+    suspend fun sharedGroups(): List<GroupDto> = decodeOrThrow<GroupListResponse>(publicGet("/groups")).items
+
+    suspend fun groupInvites(): List<GroupInviteDto> = decodeOrThrow<GroupInviteListResponse>(publicGet("/groups/invites")).items
+
+    suspend fun inviteToGroup(groupId: String, userId: String): GroupInviteDto {
+        requireSignIn()
+        return decodeOrThrow(authed { base, token -> jsonRequest("POST", "$base/groups/${enc(groupId)}/invites", token, json.encodeToString(mapOf("userId" to userId))) })
+    }
+
+    suspend fun acceptGroupInvite(id: String): GroupDto {
+        requireSignIn()
+        return decodeOrThrow(authed { base, token -> jsonRequest("POST", "$base/groups/invites/${enc(id)}/accept", token, "{}") })
+    }
+
+    suspend fun declineGroupInvite(id: String) {
+        requireSignIn(); authed { base, token -> jsonRequest("POST", "$base/groups/invites/${enc(id)}/decline", token, "{}") }
+    }
+
+    suspend fun cancelGroupInvite(id: String) {
+        requireSignIn(); authed { base, token -> Request.Builder().url("$base/groups/invites/${enc(id)}").header("Authorization", "Bearer $token").delete().build() }
+    }
+
+    suspend fun groupMessages(groupId: String, sinceSeq: Long): List<GroupMessageDto> =
+        decodeOrThrow<GroupMessagesResponse>(publicGet("/groups/${enc(groupId)}/messages?since=$sinceSeq")).items
+
+    suspend fun sendGroupMessage(groupId: String, message: GroupMessageDto): GroupMessageDto {
+        requireSignIn()
+        return decodeOrThrow(authed { base, token -> jsonRequest("POST", "$base/groups/${enc(groupId)}/messages", token, json.encodeToString(message)) })
+    }
+
     // ---------- low level ----------
 
     private fun get(url: String, token: String? = null): Request = Request.Builder().url(url).apply { if (token != null) header("Authorization", "Bearer $token") }.get().build()
@@ -279,3 +341,4 @@ class ServerApi @Inject constructor(
         }
     }
 }
+

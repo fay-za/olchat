@@ -23,10 +23,20 @@ object DatabaseModule {
         }
     }
 
+    /** v3: shared group chats (chats.sharedGroupId, messages.senderName / synced / sharedSeq). */
+    val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE chats ADD COLUMN sharedGroupId TEXT")
+            db.execSQL("ALTER TABLE messages ADD COLUMN senderName TEXT")
+            db.execSQL("ALTER TABLE messages ADD COLUMN synced INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE messages ADD COLUMN sharedSeq INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME).addMigrations(MIGRATION_1_2).build()
+        Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
 }
 
 @Module
