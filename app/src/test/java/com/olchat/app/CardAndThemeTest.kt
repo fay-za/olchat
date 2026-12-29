@@ -117,8 +117,8 @@ class CharacterCardCodecTest {
 class ThemeCatalogTest {
     @Test fun builtInThemesResolveWithReadableAutomaticStyles() {
         val ids = ThemeCatalog.builtIns.map { it.first }
-        assertEquals(listOf("light", "dark", "amoled", "ocean", "forest", "sunset", "lavender"), ids)
-        assertTrue(ThemeCatalog.builtIns.size in 4..8)
+        assertEquals(listOf("light", "dark", "amoled", "ocean", "forest", "sunset", "lavender", "familiar", "cleaner"), ids)
+        assertTrue(ThemeCatalog.builtIns.size in 4..10)
         val dark = ThemeCatalog.resolve("dark", emptyMap(), systemDark = false)
         assertTrue(dark.isDark)
         val action = dark.styles.getValue(TextStyleSlot.CHARACTER_ACTION)
@@ -137,6 +137,21 @@ class ThemeCatalogTest {
             assertTrue("${pair.first} should have no contrast warnings: ${ThemeDerivation.contrastWarnings(resolved)}", ThemeDerivation.contrastWarnings(resolved).isEmpty())
             assertFalse(resolved.styles.getValue(TextStyleSlot.CHARACTER_DIALOGUE).color == resolved.characterBubble)
         }
+    }
+
+    @Test fun familiarAndCleanerPalettesAreLightAndUseTheirAccents() {
+        val familiar = ThemeCatalog.resolve("familiar", emptyMap(), systemDark = false)
+        assertEquals("Familiar", familiar.name); assertFalse(familiar.isDark)
+        assertEquals(0xFFF7F7F8, familiar.background); assertEquals(0xFFFFFFFF, familiar.surface); assertEquals(0xFF4C6EF5, familiar.accent)
+        assertEquals(0xFFDDE3FB, familiar.userBubble); assertEquals(0xFFF1F1F4, familiar.characterBubble)
+        assertTrue(ThemeDerivation.contrastWarnings(familiar).isEmpty())
+        assertFalse(ThemeDerivation.isDarkColor(familiar.userBubble)) // dark text on the light user bubble
+        val cleaner = ThemeCatalog.resolve("cleaner", emptyMap(), systemDark = false)
+        assertEquals("Cleaner", cleaner.name); assertFalse(cleaner.isDark)
+        assertEquals(0xFFFFFFFF, cleaner.background); assertEquals(0xFF7C3AED, cleaner.accent)
+        assertEquals(0xFFEDE9FE, cleaner.userBubble); assertEquals(0xFFF3F4F6, cleaner.characterBubble)
+        assertTrue(ThemeDerivation.contrastWarnings(cleaner).isEmpty())
+        assertEquals("Familiar", ThemeCatalog.builtInName("familiar")); assertEquals("Cleaner", ThemeCatalog.builtInName("cleaner"))
     }
 
     @Test fun systemThemeFollowsSystemDarkMode() {

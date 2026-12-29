@@ -193,7 +193,7 @@ OLChat/
   `ContextBudgetTest` (70% trigger, 55% target, min recent keep, near-limit flag), `ScenarioStateMachineTest`
   (initial/advance/active-only, revert on delete/rewind, alternate swipe revert + re-complete, manual
   complete/skip/reset, edited scenarios).
-- `CardAndThemeTest.kt` — Character Card V2 decode (extensions + V1 compat), encode round trip, PNG tEXt `chara`
+- `CardAndThemeTest.kt` — built-in themes incl. Familiar (Character.AI-style light palette) and Cleaner (JanitorAI-style default); Character Card V2 decode (extensions + V1 compat), encode round trip, PNG tEXt `chara`
   embed/extract/replace with a real PNG, error handling; `ThemeCatalogTest` (built-ins readable, system theme,
   custom + dynamic palette, automatic text styles, contrast warnings, JSON round trip + legacy/bare imports).
 - `TtsTest.kt` — `TtsCache` (keys, hits, LRU eviction, clear), `TtsChunker` (sentence + hard split),

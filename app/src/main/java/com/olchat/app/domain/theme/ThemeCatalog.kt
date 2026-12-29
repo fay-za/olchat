@@ -82,7 +82,19 @@ object ThemeCatalog {
         textPrimary = 0xFF221A33, textSecondary = 0xFF645A7A,
     )
 
-    /** Built-in schemes selectable in Appearance (Light/Dark/AMOLED + four preset color schemes). */
+    /** Character.AI-style light palette: near-white canvas, white surfaces, soft neutral / periwinkle bubbles, charcoal text, blue accent. */
+    private val FAMILIAR = ThemeConfig(
+        accent = 0xFF4C6EF5, background = 0xFFF7F7F8, surface = 0xFFFFFFFF, userBubble = 0xFFDDE3FB, characterBubble = 0xFFF1F1F4,
+        textPrimary = 0xFF17181C, textSecondary = 0xFF5F626E,
+    )
+
+    /** JanitorAI-style default ("Cleaner"): pure white canvas, light grey / pale violet bubbles, slate text, violet accent. */
+    private val CLEANER = ThemeConfig(
+        accent = 0xFF7C3AED, background = 0xFFFFFFFF, surface = 0xFFF9FAFB, userBubble = 0xFFEDE9FE, characterBubble = 0xFFF3F4F6,
+        textPrimary = 0xFF111827, textSecondary = 0xFF4B5563,
+    )
+
+    /** Built-in schemes selectable in Appearance (Light/Dark/AMOLED + preset color schemes incl. Familiar and Cleaner). */
     val builtIns: List<Pair<String, Pair<String, ThemeConfig>>> = listOf(
         "light" to ("Light" to LIGHT),
         "dark" to ("Dark" to DARK),
@@ -91,6 +103,8 @@ object ThemeCatalog {
         "forest" to ("Forest" to FOREST),
         "sunset" to ("Sunset" to SUNSET),
         "lavender" to ("Lavender" to LAVENDER),
+        "familiar" to ("Familiar" to FAMILIAR),
+        "cleaner" to ("Cleaner" to CLEANER),
     )
 
     fun builtInConfig(id: String): ThemeConfig? = builtIns.firstOrNull { it.first == id }?.second?.second
