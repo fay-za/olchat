@@ -28,6 +28,7 @@ import androidx.navigation.navArgument
 import com.olchat.app.ui.screens.character.CharacterEditorScreen
 import com.olchat.app.ui.screens.character.CharacterProfileScreen
 import com.olchat.app.ui.screens.chat.ChatScreen
+import com.olchat.app.ui.screens.group.GroupChatScreen
 import com.olchat.app.ui.screens.home.ChatsScreen
 import com.olchat.app.ui.screens.home.CreateScreen
 import com.olchat.app.ui.screens.home.HomeScreen
@@ -61,6 +62,7 @@ object Routes {
     const val SCENARIO_EDIT = "scenarioEdit?scenarioId={scenarioId}"
     fun scenarioEdit(id: String? = null) = "scenarioEdit?scenarioId=${id ?: "new"}"
     const val IMPORT_CARD = "importCard"
+    const val GROUP_NEW = "groupNew"
     const val CHAT = "chat/{chatId}"
     fun chat(id: String) = "chat/$id"
     const val PROVIDERS = "settings/providers"
@@ -136,6 +138,7 @@ fun OLChatNavHost(nav: NavHostController, modifier: Modifier = Modifier, homeBan
                     onNewPersona = { nav.navigate(Routes.personaEdit()) },
                     onNewScenario = { nav.navigate(Routes.scenarioEdit()) },
                     onImportCard = { nav.navigate(Routes.IMPORT_CARD) },
+                    onNewGroup = { nav.navigate(Routes.GROUP_NEW) },
                 )
             }
         }
@@ -178,6 +181,9 @@ fun OLChatNavHost(nav: NavHostController, modifier: Modifier = Modifier, homeBan
             Routes.SCENARIO_EDIT,
             arguments = listOf(navArgument("scenarioId") { type = NavType.StringType; nullable = true; defaultValue = "new" }),
         ) { ScenarioEditorScreen(onBack = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
+        composable(Routes.GROUP_NEW) {
+            GroupChatScreen(onBack = { nav.popBackStack() }, onCreated = { id -> nav.popBackStack(); nav.navigate(Routes.chat(id)) })
+        }
         composable(Routes.IMPORT_CARD) {
             ImportCardScreen(onBack = { nav.popBackStack() }, onOpenCharacter = { nav.navigate(Routes.character(it)) }, onEditCharacter = { nav.navigate(Routes.characterEdit(it)) })
         }

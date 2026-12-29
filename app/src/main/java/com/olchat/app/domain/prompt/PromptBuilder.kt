@@ -95,6 +95,14 @@ object PromptBuilder {
         if (input.summary.isNotBlank()) sections += "SUMMARY OF EARLIER CONVERSATION (older messages that are no longer shown to you):\n${input.summary.trim()}"
         val ruleEnabled = input.character.formatRuleEnabled ?: input.globalFormatRuleEnabled
         if (ruleEnabled) sections += FormatRule.text(input.character.name, input.character.pronouns, input.otherParticipants.map { it.name })
+        if (input.otherParticipants.isNotEmpty()) {
+            sections += buildString {
+                append("GROUP CHAT\n")
+                append("Several characters share this conversation. Earlier character messages in the history are prefixed with the speaker's name, like \"Name: ...\". ")
+                append("Write ONLY ${input.character.name}'s next message — never write another character's lines or the user's lines. ")
+                append("You may mention the other characters by name in your actions or dialogue. Do not prefix your own reply with your name.")
+            }
+        }
         input.scenarioInstruction?.takeIf { it.isNotBlank() }?.let { sections += it.trim() }
         return sections.joinToString("\n\n")
     }

@@ -260,7 +260,7 @@ fun ChatsScreen(onOpenChat: (String) -> Unit, onOpenCharacter: (String) -> Unit,
 // ----- Create hub -----
 
 @Composable
-fun CreateScreen(onNewCharacter: () -> Unit, onNewPersona: () -> Unit, onNewScenario: () -> Unit, onImportCard: () -> Unit) {
+fun CreateScreen(onNewCharacter: () -> Unit, onNewPersona: () -> Unit, onNewScenario: () -> Unit, onImportCard: () -> Unit, onNewGroup: () -> Unit = {}) {
     LazyColumn(contentPadding = PaddingValues(16.dp), modifier = Modifier.fillMaxSize()) {
         item {
             Text("Create", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -269,6 +269,7 @@ fun CreateScreen(onNewCharacter: () -> Unit, onNewPersona: () -> Unit, onNewScen
         item { CreateCard("Character", "Design a personality with a greeting, example dialogue, voice and more.", onNewCharacter) }
         item { CreateCard("Persona", "Who you are in the story — a name, description and avatar that the character knows.", onNewPersona) }
         item { CreateCard("Scenario", "An ordered list of story beats the character gently steers toward, without ever spoiling them.", onNewScenario) }
+        item { CreateCard("Group chat", "Put two or more characters in one conversation — they take turns speaking, or answer @mentions.", onNewGroup) }
         item { CreateCard("Import card", "Bring in a Character Card V2 as JSON or PNG (the card data is in the PNG's “chara” chunk).", onImportCard) }
     }
 }

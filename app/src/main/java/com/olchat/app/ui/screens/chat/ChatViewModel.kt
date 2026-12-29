@@ -29,9 +29,13 @@ import com.olchat.app.data.settings.AppSettings
 import com.olchat.app.data.settings.SettingsRepository
 import com.olchat.app.data.storage.FileStore
 import com.olchat.app.data.tts.TtsPlayback
+import com.olchat.app.data.tts.PlaybackPhase
+import com.olchat.app.data.voice.SpeechInput
+import com.olchat.app.data.voice.SpeechResult
 import com.olchat.app.data.tts.TtsManager
 import com.olchat.app.domain.chat.ChatEngine
 import com.olchat.app.domain.chat.EngineEvent
+import com.olchat.app.domain.format.MessageParser
 import com.olchat.app.domain.format.RevealController
 import com.olchat.app.domain.format.RevealUi
 import com.olchat.app.domain.model.GenerationOverrides
@@ -56,6 +60,7 @@ import com.olchat.app.domain.scenario.ScenarioStateMachine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -65,12 +70,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -165,6 +172,18 @@ class ChatViewModel @Inject constructor(
 
     val playback: StateFlow<TtsPlayback> = tts.playback
 
+    // ----- hands-free voice call -----
+    private val _call = MutableStateFlow(CallUi())
+    val call: StateFlow<CallUi> = _call.asStateFlow()
+    private val _typingSpeaker = MutableStateFlow<CharacterEntity?>(null)
+    /** Character currently preparing/typing a reply (group chats resolve the speaker in ReplyGenerator). */
+    val typingSpeaker: StateFlow<CharacterEntity?> = _typingSpeaker.asStateFlow()
+    private val replySignal = Channel<Unit>(Channel.CONFLATED)
+    private var lastReplyMessage: MessageEntity? = null
+    private var callJob: kotlinx.coroutines.Job? = null
+    private val speechInput by lazy { SpeechInput(appContext) }
+    private val speechAvailable: Boolean by lazy { speechInput.isAvailable() }
+
     private var generationJob: kotlinx.coroutines.Job? = null
     private val accumulated = StringBuilder()
     private var stopRequested = false
@@ -233,6 +252,7 @@ class ChatViewModel @Inject constructor(
             try {
                 val prepared = withContext(Dispatchers.Default) { generator.prepare(chatId, regenerateId, appSettings, continuePrevious) }
                 pendingPrepared = prepared
+                _typingSpeaker.value = prepared.speaker
                 ChatEngine.generate(prepared.input).collect { event ->
                     when (event) {
                         is EngineEvent.Token -> {
@@ -271,17 +291,25 @@ class ChatViewModel @Inject constructor(
         replyFinished = true
         if (prepared == null || raw.isBlank()) {
             _generation.value = GenerationUi(isGenerating = false, streamingText = null, error = error)
+            _typingSpeaker.value = null
+            replySignal.trySend(Unit)
             return
         }
         // The full raw text is saved BEFORE any reveal starts.
         val stored = chatRepo.storeReply(chatId, raw, partial, prepared.speaker.id, prepared.appendToMessageId)
+        lastReplyMessage = stored.message
         _generation.value = GenerationUi(isGenerating = false, streamingText = null, error = error)
+        _typingSpeaker.value = null
         stored.completedMilestoneId?.let { id -> announceMilestone(prepared, id) }
         if (error == null && !partial) viewModelScope.launch { runJudge(prepared, appSettings) }
-        if (appSettings.instantReplies) startReveal(stored.message, appSettings)
-        else if (appSettings.autoSpeak) speakMessage(stored.message, appSettings)
+        if (!_call.value.active) {
+            // In a voice call the reply is read aloud by the call loop (no reveal, auto-speak on).
+            if (appSettings.instantReplies) startReveal(stored.message, appSettings)
+            else if (appSettings.autoSpeak) speakMessage(stored.message, appSettings)
+        }
         mirror.requestBackup()
         viewModelScope.launch { syncRepo.syncSilently() }
+        replySignal.trySend(Unit)
     }
 
     private suspend fun announceMilestone(prepared: PreparedGeneration, milestoneId: String) {
@@ -479,6 +507,106 @@ class ChatViewModel @Inject constructor(
     }
 
     fun stopSpeaking() = tts.stop()
+
+    // ----- voice call -----
+
+    /**
+     * Starts a hands-free call: the newest character message is read aloud, then the mic listens for one
+     * utterance, sends it as the user's message, the character replies and speaks, and the loop repeats until
+     * [endCall]. Voices come from each character's TTS settings; Instant replies is bypassed (no reveal).
+     */
+    fun startCall() {
+        if (_call.value.active) return
+        skipReveal()
+        _call.value = CallUi(active = true, speechAvailable = speechAvailable)
+        callJob?.cancel()
+        callJob = viewModelScope.launch { runCallLoop() }
+    }
+
+    fun endCall() {
+        callJob?.cancel(); callJob = null
+        _call.value = CallUi()
+        tts.stop()
+    }
+
+    fun toggleCallMute() {
+        _call.value = _call.value.copy(muted = !_call.value.muted, error = if (_call.value.muted) null else _call.value.error)
+    }
+
+    /** Typed message from the call screen (always available as a fallback, also while muted). */
+    fun sendCallMessage(text: String) {
+        val t = text.trim()
+        if (t.isEmpty() || _generation.value.isGenerating) return
+        viewModelScope.launch {
+            chatRepo.addMessage(chatId, MessageRole.USER, t)
+            mirror.requestBackup()
+            launchGeneration(regenerateId = null)
+        }
+    }
+
+    private fun speakForCall(m: MessageEntity, app: AppSettings) {
+        val raw = m.selectedText
+        if (MessageParser.speechText(raw, app.alsoReadActions).isBlank()) return
+        val ch = if (m.role == MessageRole.CHARACTER) characters.value.firstOrNull { it.id == m.characterId } ?: characters.value.firstOrNull() else null
+        tts.speak(m.id, raw, ch?.voiceId, ch?.ttsProvider, app)
+    }
+
+    private suspend fun speakAndWait(m: MessageEntity, app: AppSettings) {
+        _call.value = _call.value.copy(speaking = true, speakingCharacterId = m.characterId, error = null)
+        speakForCall(m, app)
+        val pb = tts.playback.value
+        if (pb.messageId == m.id && pb.phase != PlaybackPhase.IDLE) {
+            withTimeoutOrNull(300_000) { tts.playback.first { it.messageId != m.id || it.phase == PlaybackPhase.IDLE } }
+        }
+        _call.value = _call.value.copy(speaking = false)
+    }
+
+    private suspend fun runCallLoop() {
+        var awaiting = _generation.value.isGenerating
+        var lastSpoken: String? = _reveal.value?.messageId
+        if (!awaiting) {
+            val last = messages.value.lastOrNull { it.role == MessageRole.CHARACTER && it.selectedText.isNotBlank() }
+            if (last != null) {
+                lastSpoken = last.id
+                speakAndWait(last, settings.value)
+            }
+        }
+        while (viewModelScope.isActive && _call.value.active) {
+            if (awaiting) {
+                replySignal.receive()
+                awaiting = false
+                if (!_call.value.active) break
+                val m = lastReplyMessage
+                if (m != null && m.id != lastSpoken) {
+                    lastSpoken = m.id
+                    speakAndWait(m, settings.value)
+                }
+                continue
+            }
+            if (!_call.value.muted && _call.value.speechAvailable) {
+                _call.value = _call.value.copy(listening = true, error = null)
+                val res = speechInput.listenOnce()
+                _call.value = _call.value.copy(listening = false)
+                if (!_call.value.active) break
+                when (res) {
+                    is SpeechResult.Heard -> {
+                        _call.value = _call.value.copy(heard = res.text)
+                        awaiting = true
+                        chatRepo.addMessage(chatId, MessageRole.USER, res.text)
+                        mirror.requestBackup()
+                        launchGeneration(regenerateId = null)
+                        if (!_generation.value.isGenerating) awaiting = false // e.g. provider missing; error shown in chat
+                    }
+                    is SpeechResult.Failed -> _call.value = _call.value.copy(error = res.message, muted = true)
+                    SpeechResult.Retry -> delay(250)
+                }
+                continue
+            }
+            // Mic muted (or speech input unavailable): wait; a typed message or an un-mute resumes the loop.
+            delay(200)
+            if (_generation.value.isGenerating && !awaiting) awaiting = true
+        }
+    }
 
     // ----- context meter -----
 

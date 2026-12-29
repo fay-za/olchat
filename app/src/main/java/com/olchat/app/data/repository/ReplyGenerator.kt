@@ -10,6 +10,7 @@ import com.olchat.app.data.settings.AppSettings
 import com.olchat.app.domain.chat.ChatEngine
 import com.olchat.app.domain.chat.ChatEngineInput
 import com.olchat.app.domain.chat.completeText
+import com.olchat.app.domain.group.GroupDirector
 import com.olchat.app.domain.prompt.BudgetMessage
 import com.olchat.app.domain.prompt.ContextBudget
 import com.olchat.app.domain.prompt.ContextPlan
@@ -66,7 +67,19 @@ class ReplyGenerator @Inject constructor(
         if (characters.isEmpty()) fail("This character was deleted, so there is nobody to reply.")
         val all = chatRepo.activeMessages(chatId)
         val regen = regenerateMessageId?.let { id -> all.firstOrNull { it.id == id } }
-        val speaker = characters.firstOrNull { it.id == regen?.characterId } ?: characters.first()
+        val group = characters.size > 1
+        val namesById = characters.associate { it.id to it.name }
+        val lastCharMsg = all.lastOrNull { it.role == MessageRole.CHARACTER }
+        val lastUserText = all.lastOrNull { it.role == MessageRole.USER }?.selectedText
+        // Speaker: regenerate -> that message's character; empty-Send continue in a group -> the same character again;
+        // group chat -> @mention or round-robin (GroupDirector); one-on-one -> the character.
+        val speakerId = when {
+            regen != null -> regen.characterId ?: characters.first().id
+            !group -> characters.first().id
+            continuePrevious && lastCharMsg != null && lastCharMsg.characterId in characterIdsOf(characters) -> lastCharMsg.characterId!!
+            else -> GroupDirector.nextSpeakerId(characters.map { it.id }, lastCharMsg?.characterId, lastUserText, namesById) ?: characters.first().id
+        }
+        val speaker = characters.firstOrNull { it.id == speakerId } ?: characters.first()
         val resolved = providerRepo.resolveFor(chat0, speaker, appSettings)
             ?: fail("No AI provider is set up yet. Open Settings → Providers to add one.")
 
@@ -103,7 +116,7 @@ class ReplyGenerator @Inject constructor(
             var p = ContextBudget.plan(systemTokens(chat.summaryText), budgetOf(pending), reserve, resolved.contextLength)
             if (p.needsSummary && p.summarizeCount > 0) {
                 val older = pending.take(p.summarizeCount)
-                val prompt = PromptTemplates.summarize(chat.summaryText, toHistory(older), characters.map { it.name })
+                val prompt = PromptTemplates.summarize(chat.summaryText, toHistory(older, if (group) namesById else emptyMap()), characters.map { it.name })
                 val newSummary = provider.completeText(ChatRequest(resolved.baseUrl, resolved.model, prompt, settings, resolved.contextLength), resolved.apiKey)
                 if (newSummary.isNotBlank()) {
                     chat = chat.copy(summaryText = newSummary, summarizedUpToMessageId = older.last().id)
@@ -118,7 +131,7 @@ class ReplyGenerator @Inject constructor(
         val input = ChatEngineInput(
             speaker = promptCharacter(speaker), otherParticipants = others, persona = persona, pinnedMemories = pinned,
             summary = chat.summaryText, globalFormatRuleEnabled = appSettings.formatRuleEnabled, scenarioInstruction = instruction,
-            history = toHistory(pending),
+            history = toHistory(pending, if (group) namesById else emptyMap()),
             // Empty Send: the character continues its own previous message. The nudge is a prompt-only user turn.
             newUserMessage = if (continuePrevious && regen == null) PromptTemplates.continueReply(speaker.name) else null,
             provider = provider,
@@ -159,7 +172,7 @@ class ReplyGenerator @Inject constructor(
             val chat = chatRepo.getChat(chatId) ?: return null
             val speaker = chat.characterIds.firstOrNull()?.let { characterRepo.get(it) }
             val resolved = providerRepo.resolveFor(chat, speaker, appSettings) ?: return null
-            val recent = toHistory(chatRepo.activeMessages(chatId).takeLast(12))
+            val recent = toHistory(chatRepo.activeMessages(chatId).takeLast(12), emptyMap())
             val reply = generateText(PromptTemplates.judgeMilestone(milestone.title, milestone.whatMustHaveHappened(), speaker?.name ?: "The character", recent), resolved)
             if (!PromptTemplates.judgeSaysYes(reply)) return JudgeOutcome(null, null)
             val fresh = db.chatScenarioStates().getByChat(chatId) ?: return null
@@ -173,13 +186,21 @@ class ReplyGenerator @Inject constructor(
 
     private fun com.olchat.app.domain.model.Milestone.whatMustHaveHappened(): String = whatMustHappen.ifBlank { title }
 
-    private fun toHistory(msgs: List<MessageEntity>): List<ChatMessage> = msgs.mapNotNull { m ->
+    /**
+     * History for the provider. In group chats ([characterNames] non-empty) each character message is prefixed
+     * with the speaker's name ("Mira: ...") so the model knows who said what.
+     */
+    private fun toHistory(msgs: List<MessageEntity>, characterNames: Map<String, String> = emptyMap()): List<ChatMessage> = msgs.mapNotNull { m ->
         when (m.role) {
             MessageRole.USER -> ChatMessage(ChatMessage.Role.USER, m.selectedText)
-            MessageRole.CHARACTER -> ChatMessage(ChatMessage.Role.ASSISTANT, m.selectedText)
+            MessageRole.CHARACTER -> {
+                ChatMessage(ChatMessage.Role.ASSISTANT, GroupDirector.speakerPrefix(characterNames, m.characterId) + m.selectedText)
+            }
             MessageRole.SYSTEM_NOTE -> null
         }
     }.filter { it.content.isNotBlank() }
+
+    private fun characterIdsOf(characters: List<CharacterEntity>): Set<String> = characters.map { it.id }.toSet()
 
     private fun fail(message: String): Nothing = throw ProviderException(ProviderError(ProviderErrorKind.BAD_REQUEST, message))
 }

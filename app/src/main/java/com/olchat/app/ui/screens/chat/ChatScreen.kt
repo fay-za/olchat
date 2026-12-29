@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ChevronLeft
@@ -178,6 +179,9 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
     var fieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(vm.draft.value)) }
 
     val speaker = characters.firstOrNull()
+    val typingSpeaker by vm.typingSpeaker.collectAsState()
+    val typingChar = typingSpeaker ?: speaker
+    val typingName = typingChar?.name ?: (speaker?.name ?: "Character")
     val persona = personas.firstOrNull { it.id == chat?.personaId } ?: personas.firstOrNull { it.isDefault } ?: personas.firstOrNull()
     val characterName = speaker?.name ?: "Character"
     val chatTitle = chat?.title?.takeIf { it.isNotBlank() } ?: (characters.joinToString(" & ") { it.name }.ifBlank { "Chat" })
@@ -238,6 +242,7 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { vm.startCall() }) { Icon(Icons.Filled.Call, contentDescription = "Start voice call") }
                     IconButton(onClick = { sheet = ChatSheet.QUICK }) { Icon(Icons.Outlined.GraphicEq, contentDescription = "Reply style and length") }
                     IconButton(onClick = { sheet = ChatSheet.MENU }) { Icon(Icons.Filled.MoreVert, contentDescription = "Chat menu") }
                 },
@@ -383,16 +388,16 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
                         if (generation.isGenerating) {
                             item(key = "live") {
                                 if (settings.instantReplies) {
-                                    TypingIndicator(characterName, speaker?.avatarPath, showAvatar = appearance.showAvatars)
+                                    TypingIndicator(typingName, typingChar?.avatarPath, showAvatar = appearance.showAvatars)
                                 } else {
                                     val liveText = generation.streamingText.orEmpty()
                                     if (liveText.isEmpty()) {
-                                        TypingIndicator(characterName, speaker?.avatarPath, showAvatar = appearance.showAvatars)
+                                        TypingIndicator(typingName, typingChar?.avatarPath, showAvatar = appearance.showAvatars)
                                     } else {
                                         Row(Modifier.fillMaxWidth().padding(vertical = appearance.messageSpacingDp.dp / 2)) {
-                                            if (appearance.showAvatars) Avatar(speaker?.avatarPath, characterName, 34.dp, Modifier.padding(end = 8.dp))
+                                            if (appearance.showAvatars) Avatar(typingChar?.avatarPath, typingName, 34.dp, Modifier.padding(end = 8.dp))
                                             Column(Modifier.weight(1f, fill = false)) {
-                                                Text(characterName, style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, bottom = 3.dp))
+                                                Text(typingName, style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, bottom = 3.dp))
                                                 Box(Modifier.clip(RoundedCornerShape(appearance.bubbleCornerRadiusDp.dp)).background(annotatedColor(theme.characterBubble, appearance.bubbleOpacity)).padding(horizontal = 14.dp, vertical = 10.dp)) {
                                                     // live tokens fade in as they arrive
                                                     FadeInText(liveText, false, theme, appearance.fontSizeSp, settings.showAsterisks, settings.showQuotes, settings.startSegmentsOnNewLine, revealedWords = null)
@@ -476,6 +481,7 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
     if (confirmDeleteChat) {
         com.olchat.app.ui.components.ConfirmDialog("Delete chat", "Delete “$chatTitle” and all of its messages? This cannot be undone from the app.", "Delete chat", destructive = true, onConfirm = { vm.deleteChat { nav.popBackStack() } }, onDismiss = { confirmDeleteChat = false })
     }
+    VoiceCallOverlay(vm, characters, messages, persona?.name)
 }
 
 private fun copyToClipboard(context: android.content.Context, label: String, text: String) {

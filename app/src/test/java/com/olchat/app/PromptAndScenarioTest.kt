@@ -264,3 +264,58 @@ class ScenarioStateMachineTest {
         assertEquals(MilestoneStatus.ACTIVE, ScenarioStateMachine.normalize(noActive, listOf("m1", "m2"))[1].status)
     }
 }
+
+class GroupDirectorTest {
+    private val ids = listOf("a", "b", "c")
+    private val names = mapOf("a" to "Mira", "b" to "Orin", "c" to "Talia Stone")
+
+    @Test fun singleCharacterAlwaysSpeaks() {
+        assertEquals("a", com.olchat.app.domain.group.GroupDirector.nextSpeakerId(listOf("a"), null, "hello", names))
+        assertEquals(null, com.olchat.app.domain.group.GroupDirector.nextSpeakerId(emptyList(), null, "hello", names))
+    }
+
+    @Test fun speakersRotateRoundRobinAfterTheLastSpeaker() {
+        val d = com.olchat.app.domain.group.GroupDirector
+        assertEquals("a", d.nextSpeakerId(ids, null, "hi all", names))
+        assertEquals("b", d.nextSpeakerId(ids, "a", "hi all", names))
+        assertEquals("c", d.nextSpeakerId(ids, "b", "hi all", names))
+        assertEquals("a", d.nextSpeakerId(ids, "c", "hi all", names))
+        // a removed character falls back to the first speaker
+        assertEquals("a", d.nextSpeakerId(ids, "ghost", "hi", names))
+        // unknown mention is ignored -> rotation
+        assertEquals("b", d.nextSpeakerId(ids, "a", "@Nobody hello", names))
+    }
+
+    @Test fun atMentionPicksTheCharacterCaseInsensitively() {
+        val d = com.olchat.app.domain.group.GroupDirector
+        assertEquals("c", d.nextSpeakerId(ids, "a", "@talia stone what do you think?", names))
+        assertEquals("b", d.nextSpeakerId(ids, "b", "Hey @ORIN!", names))
+        assertEquals(listOf("a", "c"), d.mentionedIds(ids, "@Mira and @Talia Stone maybe?", names))
+        assertEquals(emptyList<String>(), d.mentionedIds(ids, "no mentions here", names))
+    }
+
+    @Test fun historyPrefixesOnlyInGroupChats() {
+        val d = com.olchat.app.domain.group.GroupDirector
+        assertEquals("", d.speakerPrefix(emptyMap(), "a"))
+        assertEquals("Mira: ", d.speakerPrefix(names, "a"))
+        assertEquals("Mira: ", d.speakerPrefix(names, "deleted-character"))
+    }
+
+    @Test fun groupPromptListsOtherParticipantsAndExplainsNamePrefixes() {
+        val d = com.olchat.app.domain.group.GroupDirector
+        val mira = PromptCharacter("Mira", description = "Lighthouse keeper.")
+        val orin = PromptCharacter("Orin", personality = "Grumpy sailor.")
+        val sys = PromptBuilder.systemPrompt(PromptInput(character = mira, otherParticipants = listOf(orin)))
+        assertTrue(sys.contains("Other participants in this group chat:"))
+        assertTrue(sys.contains("- Orin: Grumpy sailor."))
+        assertTrue(sys.contains("GROUP CHAT"))
+        assertTrue(sys.contains("prefixed with the speaker's name"))
+        assertTrue(sys.contains("Write ONLY Mira's next message"))
+        // no group section for one-on-one chats
+        val solo = PromptBuilder.systemPrompt(PromptInput(character = mira))
+        assertFalse(solo.contains("GROUP CHAT"))
+        assertFalse(solo.contains("Other participants"))
+        // group history entries are attributed to their speaker
+        assertEquals("Mira: *waves* \"Hi\"", d.speakerPrefix(names, "a") + "*waves* \"Hi\"")
+    }
+}
