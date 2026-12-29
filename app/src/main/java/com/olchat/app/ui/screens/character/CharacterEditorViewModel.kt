@@ -118,8 +118,9 @@ class CharacterEditorViewModel @Inject constructor(
     val state: StateFlow<CharacterEditorState> = _state.asStateFlow()
 
     init {
+        // Keep a live copy of the settings; this collector never completes, so loading runs in its own coroutine.
+        viewModelScope.launch { settingsRepo.settings.collect { appSettings = it } }
         viewModelScope.launch {
-            settingsRepo.settings.collect { appSettings = it }
             val existing = if (!isNew) characters.get(characterId) else null
             original = existing
             if (existing != null) {
