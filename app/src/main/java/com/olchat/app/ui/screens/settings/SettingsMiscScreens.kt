@@ -125,7 +125,8 @@ class SettingsViewModel @Inject constructor(private val settingsRepo: SettingsRe
 @Composable
 fun SettingsScreen(
     onOpenProviders: () -> Unit, onOpenCharacters: () -> Unit, onOpenVoice: () -> Unit, onOpenAppearance: () -> Unit,
-    onOpenData: () -> Unit, onOpenGeneral: () -> Unit, vm: SettingsHomeViewModel = hiltViewModel(),
+    onOpenData: () -> Unit, onOpenGeneral: () -> Unit, onOpenAccount: () -> Unit = {}, onOpenServer: () -> Unit = {},
+    vm: SettingsHomeViewModel = hiltViewModel(),
 ) {
     val settings by vm.settings.collectAsState()
     val personas by vm.personaList.collectAsState()
@@ -156,11 +157,27 @@ fun SettingsScreen(
             Text("Data and storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text("Folder backup that survives uninstalling, restore, delete saved data", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        CardBox(modifier = Modifier.padding(vertical = 4.dp), onClick = onOpenAccount) {
+            Text("Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (settings.serverUsername.isNotBlank()) "Signed in as ${settings.serverUsername} — sync, password, delete account"
+                else "Sign in or create an account for cloud sync and publishing",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        CardBox(modifier = Modifier.padding(vertical = 4.dp), onClick = onOpenServer) {
+            Text("Server and sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (settings.lastSyncAt > 0) "Server address, automatic sync, publish settings — last sync ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(settings.lastSyncAt))}"
+                else "Server address (${settings.serverUrl}), automatic sync, publish settings",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+            )
+        }
         CardBox(modifier = Modifier.padding(vertical = 4.dp), onClick = onOpenGeneral) {
             Text("General", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text("Chat behavior, Instant replies, message display", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        HelpLine("Server and Account settings arrive with the online accounts & sync update. OLChat is free: there are no paywalls, subscriptions, message limits, cooldowns or waiting rooms anywhere in the app.")
+        HelpLine("OLChat is free: there are no paywalls, subscriptions, message limits, cooldowns or waiting rooms.")
     }
 }
 

@@ -118,6 +118,7 @@ class ChatViewModel @Inject constructor(
     private val tts: TtsManager,
     private val mirror: MirrorManager,
     private val files: FileStore,
+    private val syncRepo: com.olchat.app.data.server.SyncRepository,
 ) : ViewModel() {
 
     val chatId: String = checkNotNull(savedStateHandle.get<String>("chatId"))
@@ -280,6 +281,7 @@ class ChatViewModel @Inject constructor(
         if (appSettings.instantReplies) startReveal(stored.message, appSettings)
         else if (appSettings.autoSpeak) speakMessage(stored.message, appSettings)
         mirror.requestBackup()
+        viewModelScope.launch { syncRepo.syncSilently() }
     }
 
     private suspend fun announceMilestone(prepared: PreparedGeneration, milestoneId: String) {

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.olchat.app.data.providers.OLChatJson
@@ -50,7 +51,16 @@ data class AppSettings(
     val folderPromptDismissed: Boolean = false,
     val defaultProviderConfigId: String? = null,
     val ttsCacheVersion: Int = 0,
-)
+    /** Character server base URL (includes the API path prefix, e.g. https://spacegd.online/olchat-api). */
+    val serverUrl: String = DEFAULT_SERVER_URL,
+    /** Username of the signed-in server account (display only; tokens live in the Keystore secret store). */
+    val serverUsername: String = "",
+    /** Server timestamp (epoch ms) of the last successful sync pull. */
+    val lastSyncAt: Long = 0,
+    val autoSync: Boolean = true,
+) {
+    companion object { const val DEFAULT_SERVER_URL = "https://spacegd.online/olchat-api" }
+}
 
 @Singleton
 class SettingsRepository @Inject constructor(@ApplicationContext context: Context) {
@@ -86,6 +96,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
             folderPromptDismissed = p[FOLDER_PROMPT_DISMISSED] ?: d.folderPromptDismissed,
             defaultProviderConfigId = p[DEFAULT_PROVIDER],
             ttsCacheVersion = p[TTS_CACHE_VERSION] ?: 0,
+            serverUrl = p[SERVER_URL] ?: d.serverUrl,
+            serverUsername = p[SERVER_USERNAME] ?: d.serverUsername,
+            lastSyncAt = p[LAST_SYNC_AT] ?: d.lastSyncAt,
+            autoSync = p[AUTO_SYNC] ?: d.autoSync,
         )
     }
 
@@ -121,6 +135,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     suspend fun setFolderAutoSave(v: Boolean) = edit { it[FOLDER_AUTOSAVE] = v }
     suspend fun setFolderPromptDismissed(v: Boolean) = edit { it[FOLDER_PROMPT_DISMISSED] = v }
     suspend fun setDefaultProviderConfigId(id: String?) = edit { p -> if (id == null) p.remove(DEFAULT_PROVIDER) else p[DEFAULT_PROVIDER] = id }
+    suspend fun setServerUrl(url: String) = edit { it[SERVER_URL] = url.trim() }
+    suspend fun setServerUsername(name: String) = edit { p -> if (name.isBlank()) p.remove(SERVER_USERNAME) else p[SERVER_USERNAME] = name }
+    suspend fun setLastSyncAt(ts: Long) = edit { it[LAST_SYNC_AT] = ts }
+    suspend fun setAutoSync(v: Boolean) = edit { it[AUTO_SYNC] = v }
 
     /** Used by full restore from the persistent folder (appearance + behavior settings, never secrets). */
     suspend fun current(): AppSettings = settings.first()
@@ -163,5 +181,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         val FOLDER_AUTOSAVE = booleanPreferencesKey("folder_auto_save")
         val FOLDER_PROMPT_DISMISSED = booleanPreferencesKey("folder_prompt_dismissed")
         val DEFAULT_PROVIDER = stringPreferencesKey("default_provider_config_id")
+        val SERVER_URL = stringPreferencesKey("server_url")
+        val SERVER_USERNAME = stringPreferencesKey("server_username")
+        val LAST_SYNC_AT = longPreferencesKey("last_sync_at")
+        val AUTO_SYNC = booleanPreferencesKey("auto_sync")
     }
 }

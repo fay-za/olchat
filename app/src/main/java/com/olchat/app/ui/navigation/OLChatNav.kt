@@ -34,12 +34,14 @@ import com.olchat.app.ui.screens.home.HomeScreen
 import com.olchat.app.ui.screens.importcard.ImportCardScreen
 import com.olchat.app.ui.screens.persona.PersonaEditorScreen
 import com.olchat.app.ui.screens.scenario.ScenarioEditorScreen
+import com.olchat.app.ui.screens.settings.AccountScreen
 import com.olchat.app.ui.screens.settings.AppearanceScreen
 import com.olchat.app.ui.screens.settings.CharactersSettingsScreen
 import com.olchat.app.ui.screens.settings.DataStorageScreen
 import com.olchat.app.ui.screens.settings.GeneralSettingsScreen
 import com.olchat.app.ui.screens.settings.ProviderFormScreen
 import com.olchat.app.ui.screens.settings.ProvidersScreen
+import com.olchat.app.ui.screens.settings.ServerSettingsScreen
 import com.olchat.app.ui.screens.settings.SettingsScreen
 import com.olchat.app.ui.screens.settings.ThemeEditorScreen
 import com.olchat.app.ui.screens.settings.VoiceSettingsScreen
@@ -72,6 +74,8 @@ object Routes {
     fun themeEdit(themeId: String? = null, base: String? = null) = "settings/appearance/theme?themeId=${themeId ?: "new"}&base=${base.orEmpty()}"
     const val SETTINGS_DATA = "settings/data"
     const val SETTINGS_GENERAL = "settings/general"
+    const val SETTINGS_ACCOUNT = "settings/account"
+    const val SETTINGS_SERVER = "settings/server"
 }
 
 private val bottomRoutes = setOf(Routes.HOME, Routes.CREATE, Routes.CHATS, Routes.SETTINGS)
@@ -149,6 +153,8 @@ fun OLChatNavHost(nav: NavHostController, modifier: Modifier = Modifier, homeBan
                     onOpenAppearance = { nav.navigate(Routes.SETTINGS_APPEARANCE) },
                     onOpenData = { nav.navigate(Routes.SETTINGS_DATA) },
                     onOpenGeneral = { nav.navigate(Routes.SETTINGS_GENERAL) },
+                    onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
+                    onOpenServer = { nav.navigate(Routes.SETTINGS_SERVER) },
                 )
             }
         }
@@ -200,5 +206,7 @@ fun OLChatNavHost(nav: NavHostController, modifier: Modifier = Modifier, homeBan
         ) { ThemeEditorScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.SETTINGS_DATA) { DataStorageScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.SETTINGS_GENERAL) { GeneralSettingsScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.SETTINGS_ACCOUNT) { AccountScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.SETTINGS_SERVER) { ServerSettingsScreen(onBack = { nav.popBackStack() }, onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) }) }
     }
 }

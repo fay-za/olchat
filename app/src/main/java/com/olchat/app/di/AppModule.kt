@@ -3,6 +3,9 @@ package com.olchat.app.di
 import com.olchat.app.data.providers.CleartextNotAllowedException
 import com.olchat.app.data.providers.CleartextPolicy
 import com.olchat.app.data.providers.OLChatJson
+import com.olchat.app.data.server.DataStoreServerPrefs
+import com.olchat.app.data.server.ServerPrefs
+import com.olchat.app.data.settings.SettingsRepository
 import com.olchat.app.domain.util.AppClock
 import dagger.Module
 import dagger.Provides
@@ -52,4 +55,8 @@ object AppModule {
     @Provides
     @Singleton
     fun provideClock(): AppClock = AppClock.SYSTEM
+
+    @Provides
+    @Singleton
+    fun provideServerPrefs(settings: SettingsRepository): ServerPrefs = DataStoreServerPrefs(settings)
 }

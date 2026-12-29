@@ -33,6 +33,7 @@ import com.olchat.app.data.mirror.MirrorScan
 import com.olchat.app.data.mirror.RestoreMode
 import com.olchat.app.data.mirror.RestoreOffer
 import com.olchat.app.data.repository.ThemeRepository
+import com.olchat.app.data.server.SyncRepository
 import com.olchat.app.data.settings.AppSettings
 import com.olchat.app.data.settings.SettingsRepository
 import com.olchat.app.ui.components.CardBox
@@ -56,6 +57,7 @@ class StartupViewModel @Inject constructor(
     private val settingsRepo: SettingsRepository,
     themeRepo: ThemeRepository,
     private val mirror: MirrorManager,
+    private val sync: SyncRepository,
 ) : ViewModel() {
     val settings: StateFlow<AppSettings> = settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     val customThemes: StateFlow<List<ThemeEntity>> = themeRepo.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -67,7 +69,11 @@ class StartupViewModel @Inject constructor(
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
-    init { viewModelScope.launch { checkLaunchRestore() } }
+    init {
+        viewModelScope.launch { checkLaunchRestore() }
+        // Quiet cloud sync at start when signed in with automatic sync enabled (does nothing otherwise).
+        viewModelScope.launch { sync.syncSilently() }
+    }
 
     private suspend fun checkLaunchRestore() {
         val s = settingsRepo.current()
