@@ -47,6 +47,9 @@ import com.olchat.app.data.db.CharacterEntity
 import com.olchat.app.data.db.ChatEntity
 import com.olchat.app.data.db.ScenarioEntity
 import com.olchat.app.data.mirror.MirrorManager
+import com.olchat.app.data.server.PublishingRepository
+import com.olchat.app.data.server.ServerApi
+import com.olchat.app.data.server.ServerException
 import com.olchat.app.data.repository.CharacterRepository
 import com.olchat.app.data.repository.ChatRepository
 import com.olchat.app.data.repository.PersonaRepository
@@ -82,6 +85,8 @@ class CharacterProfileViewModel @Inject constructor(
     private val providers: ProviderConfigRepository,
     settingsRepo: SettingsRepository,
     private val mirror: MirrorManager,
+    private val publishing: PublishingRepository,
+    private val api: ServerApi,
 ) : ViewModel() {
     val characterId: String = checkNotNull(savedStateHandle["characterId"])
     val character: StateFlow<CharacterEntity?> = characters.observe(characterId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -92,6 +97,31 @@ class CharacterProfileViewModel @Inject constructor(
     private val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice.asStateFlow()
     fun clearNotice() { _notice.value = null }
+
+    fun isSignedIn(): Boolean = api.isSignedIn()
+
+    /** Publishes the character to the server's public directory, or updates its public copy when already published. */
+    fun publish() {
+        val c = character.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                if (!api.isSignedIn()) throw ServerException(401, "signed_out", "Sign in first under Settings → Account to publish characters.")
+                publishing.publish(c)
+                mirror.requestBackup()
+            }.onSuccess { _notice.value = if (c.serverId == null) "Published. “${c.name}” is now in the public directory." else "The public copy on the server was updated." }
+                .onFailure { e -> _notice.value = (e as? ServerException)?.message ?: e.message ?: "Could not publish." }
+        }
+    }
+
+    /** Removes the public copy from the server; the local character is kept. */
+    fun unpublish() {
+        val c = character.value ?: return
+        viewModelScope.launch {
+            runCatching { publishing.unpublish(c); mirror.requestBackup() }
+                .onSuccess { _notice.value = "Removed the public copy from the server. Your local character is kept." }
+                .onFailure { e -> _notice.value = (e as? ServerException)?.message ?: e.message ?: "Could not unpublish." }
+        }
+    }
 
     fun toggleFavorite() {
         val c = character.value ?: return
@@ -197,6 +227,15 @@ fun CharacterProfileScreen(navBack: () -> Unit, onEdit: (String) -> Unit, onOpen
             Button(onClick = { vm.startChat(null) { id -> onOpenChat(id) } }, modifier = Modifier.fillMaxWidth()) { Text("Chat") }
             if (scenarios.isNotEmpty()) {
                 OutlinedButton(onClick = { scenarioPicker = true }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Start a chat with a scenario…") }
+            }
+            if (ch.serverId != null) {
+                OutlinedButton(onClick = { vm.publish() }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Update public copy on the server") }
+                TextButton(onClick = { vm.unpublish() }, modifier = Modifier.fillMaxWidth()) { Text("Unpublish (remove public copy)") }
+                Text("Published to the community directory on your server. People can find it in Discover, like it and comment; new chats happen on their own device.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                OutlinedButton(onClick = { vm.publish() }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    Text(if (vm.isSignedIn()) "Publish to server (public)" else "Sign in to publish to the server")
+                }
             }
             Spacer(Modifier.height(12.dp))
 

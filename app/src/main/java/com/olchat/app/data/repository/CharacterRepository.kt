@@ -56,6 +56,12 @@ class CharacterRepository @Inject constructor(
         return saved
     }
 
+    /** Records (or clears) the server id of this character's published public copy. */
+    suspend fun setServerId(id: String, serverId: String?) {
+        val c = db.characters().get(id) ?: return
+        db.characters().upsert(c.copy(serverId = serverId))
+    }
+
     suspend fun setFavorite(id: String, favorite: Boolean) {
         val c = db.characters().get(id) ?: return
         save(c.copy(isFavorite = favorite))

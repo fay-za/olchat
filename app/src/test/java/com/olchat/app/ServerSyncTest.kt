@@ -154,6 +154,63 @@ class ServerApiTest {
         assertEquals(0, e.status); assertEquals("network", e.code)
     }
 
+    @Test fun discoveryReadsWorkSignedOutAndSendQueryParameters() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"c1","name":"Mira","tagline":"t","visibility":"public","likesCount":3,"commentsCount":1,"liked":false,"creatorId":"u1","creatorName":"alice","createdAt":1,"updatedAt":2}],"page":2,"pageSize":20,"total":21,"hasMore":true}"""))
+        val res = api.searchCharacters(q = "night library", category = "Sci-Fi", sort = "trending", page = 2, pageSize = 20)
+        assertEquals(1, res.items.size); assertEquals("Mira", res.items[0].name); assertTrue(res.hasMore); assertEquals(21, res.total)
+        val req = server.takeRequest(); assertNull(req.getHeader("Authorization"))
+        assertTrue(req.path!!.startsWith("/olchat-api/characters?")); assertTrue(req.path!!.contains("q=night+library") || req.path!!.contains("q=night%20library"))
+        assertTrue(req.path!!.contains("category=Sci-Fi")); assertTrue(req.path!!.contains("sort=trending")); assertTrue(req.path!!.contains("page=2"))
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"featured":[],"trending":[{"id":"c2","name":"Orin"}],"new":[],"recommended":[]}"""))
+        assertEquals("Orin", api.feed().trending[0].name); assertEquals("/olchat-api/feed", server.takeRequest().path)
+
+        // signed-in reads attach the token so `liked` is filled in
+        secrets.put(ServerApi.KEY_ACCESS, "acc"); secrets.put(ServerApi.KEY_REFRESH, "ref")
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"c1","name":"Mira","visibility":"public","liked":true,"likesCount":4}"""))
+        assertTrue(api.getCharacter("c1").liked)
+        assertEquals("Bearer acc", server.takeRequest().getHeader("Authorization"))
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[{"name":"fantasy","count":2}]}"""))
+        assertEquals("fantasy", api.tags()[0].name)
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"cm1","username":"bob","body":"nice","createdAt":5}],"total":1,"hasMore":false}"""))
+        assertEquals("nice", api.comments("c1").items[0].body)
+    }
+
+    @Test fun communityActionsRequireSignInAndSendExpectedRequests() = runBlocking {
+        val denied = runCatching { api.like("c1") }.exceptionOrNull() as ServerException
+        assertEquals(401, denied.status); assertEquals("signed_out", denied.code)
+        assertEquals(0, server.requestCount)
+        secrets.put(ServerApi.KEY_ACCESS, "acc"); secrets.put(ServerApi.KEY_REFRESH, "ref")
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"liked":true,"likesCount":1}""")); api.like("c1")
+        server.takeRequest().let { assertEquals("POST", it.method); assertEquals("/olchat-api/characters/c1/like", it.path) }
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"liked":false,"likesCount":0}""")); api.unlike("c1")
+        assertEquals("DELETE", server.takeRequest().method)
+
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"cm9","characterId":"c1","userId":"u1","username":"alice","body":"hello","createdAt":9}"""))
+        val cm = api.postComment("c1", "hello")
+        assertEquals("cm9", cm.id)
+        server.takeRequest().let { assertEquals("/olchat-api/characters/c1/comments", it.path); assertTrue(it.body.readUtf8().contains("hello")) }
+        server.enqueue(MockResponse().setResponseCode(204)); api.deleteComment("cm9")
+        server.takeRequest().let { assertEquals("DELETE", it.method); assertEquals("/olchat-api/comments/cm9", it.path) }
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"following":true,"followers":2}""")); api.follow("u2")
+        server.takeRequest().let { assertEquals("/olchat-api/users/u2/follow", it.path); assertEquals("POST", it.method) }
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"following":false,"followers":1}""")); api.unfollow("u2")
+        server.takeRequest().let { assertEquals("DELETE", it.method) }
+
+        val row = com.olchat.app.data.server.RemoteCharacter(id = "local", name = "Mira", visibility = "public")
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"srv1","name":"Mira","visibility":"public","creatorId":"u9"}"""))
+        assertEquals("srv1", api.publishCharacter(null, row).id)
+        server.takeRequest().let { assertEquals("POST", it.method); assertEquals("/olchat-api/characters", it.path) }
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"srv1","name":"Mira 2","visibility":"public"}"""))
+        assertEquals("Mira 2", api.publishCharacter("srv1", row).name)
+        server.takeRequest().let { assertEquals("PUT", it.method); assertEquals("/olchat-api/characters/srv1", it.path) }
+        server.enqueue(MockResponse().setResponseCode(204)); api.deleteRemoteCharacter("srv1")
+        server.takeRequest().let { assertEquals("DELETE", it.method); assertEquals("/olchat-api/characters/srv1", it.path) }
+    }
+
     @Test fun invalidServerUrlIsRejected() {
         assertNotNull(runCatching { api.normalizeBase("not a url") }.exceptionOrNull())
         assertEquals("https://example.org/olchat-api", api.normalizeBase("https://example.org/olchat-api/"))
@@ -169,7 +226,7 @@ class SyncMapperTest {
             defaultProviderConfigId = "prov-1", model = "m", generationOverrides = GenerationOverrides(temperature = 0.7f),
             formatRuleEnabled = false, creatorId = "u1", creatorName = "alice", sourceType = CharacterSourceType.IMPORTED,
             sourceUrl = "https://x", attribution = "by alice", remixOfId = "r1", isFavorite = true,
-            createdAt = 100, updatedAt = 200,
+            serverId = "srv-9", createdAt = 100, updatedAt = 200,
         )
         val remote = SyncMapper.toRemote(c)
         assertEquals("unlisted", remote.visibility)

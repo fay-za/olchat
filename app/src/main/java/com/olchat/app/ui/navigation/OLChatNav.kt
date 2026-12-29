@@ -28,6 +28,9 @@ import androidx.navigation.navArgument
 import com.olchat.app.ui.screens.character.CharacterEditorScreen
 import com.olchat.app.ui.screens.character.CharacterProfileScreen
 import com.olchat.app.ui.screens.chat.ChatScreen
+import com.olchat.app.ui.screens.discover.CreatorScreen
+import com.olchat.app.ui.screens.discover.DiscoverCharacterScreen
+import com.olchat.app.ui.screens.discover.DiscoverScreen
 import com.olchat.app.ui.screens.group.GroupChatScreen
 import com.olchat.app.ui.screens.home.ChatsScreen
 import com.olchat.app.ui.screens.home.CreateScreen
@@ -63,6 +66,11 @@ object Routes {
     fun scenarioEdit(id: String? = null) = "scenarioEdit?scenarioId=${id ?: "new"}"
     const val IMPORT_CARD = "importCard"
     const val GROUP_NEW = "groupNew"
+    const val DISCOVER = "discover"
+    const val DISCOVER_CHARACTER = "discover/{characterId}"
+    fun discoverCharacter(id: String) = "discover/$id"
+    const val CREATOR = "creator/{userId}"
+    fun creator(id: String) = "creator/$id"
     const val CHAT = "chat/{chatId}"
     fun chat(id: String) = "chat/$id"
     const val PROVIDERS = "settings/providers"
@@ -128,6 +136,7 @@ fun OLChatNavHost(nav: NavHostController, modifier: Modifier = Modifier, homeBan
                     onOpenChat = { nav.navigate(Routes.chat(it)) },
                     onCreateCharacter = { nav.navigate(Routes.characterEdit()) },
                     banner = homeBanner,
+                    onOpenDiscover = { nav.navigate(Routes.DISCOVER) },
                 )
             }
         }
@@ -181,6 +190,18 @@ fun OLChatNavHost(nav: NavHostController, modifier: Modifier = Modifier, homeBan
             Routes.SCENARIO_EDIT,
             arguments = listOf(navArgument("scenarioId") { type = NavType.StringType; nullable = true; defaultValue = "new" }),
         ) { ScenarioEditorScreen(onBack = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
+        composable(Routes.DISCOVER) {
+            DiscoverScreen(onBack = { nav.popBackStack() }, onOpenCharacter = { nav.navigate(Routes.discoverCharacter(it)) }, onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) })
+        }
+        composable(Routes.DISCOVER_CHARACTER, arguments = listOf(navArgument("characterId") { type = NavType.StringType })) {
+            DiscoverCharacterScreen(
+                onBack = { nav.popBackStack() }, onOpenCreator = { nav.navigate(Routes.creator(it)) },
+                onOpenChat = { id -> nav.navigate(Routes.chat(id)) },
+            )
+        }
+        composable(Routes.CREATOR, arguments = listOf(navArgument("userId") { type = NavType.StringType })) {
+            CreatorScreen(onBack = { nav.popBackStack() }, onOpenCharacter = { nav.navigate(Routes.discoverCharacter(it)) })
+        }
         composable(Routes.GROUP_NEW) {
             GroupChatScreen(onBack = { nav.popBackStack() }, onCreated = { id -> nav.popBackStack(); nav.navigate(Routes.chat(id)) })
         }

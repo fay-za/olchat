@@ -27,7 +27,7 @@ object SyncMapper {
                 avatarPath = c.avatarPath, voiceId = c.voiceId, ttsProvider = c.ttsProvider,
                 defaultProviderConfigId = c.defaultProviderConfigId, model = c.model, generationOverrides = c.generationOverrides,
                 formatRuleEnabled = c.formatRuleEnabled, sourceType = c.sourceType.name, sourceUrl = c.sourceUrl,
-                attribution = c.attribution, isFavorite = c.isFavorite, wallpaperOverride = c.wallpaperOverride,
+                attribution = c.attribution, isFavorite = c.isFavorite, wallpaperOverride = c.wallpaperOverride, serverId = c.serverId,
             ),
         ),
         remixOfId = c.remixOfId, creatorId = c.creatorId, creatorName = c.creatorName.orEmpty(),
@@ -57,6 +57,7 @@ object SyncMapper {
             remixOfId = r.remixOfId ?: l?.remixOfId,
             isFavorite = extra?.isFavorite ?: l?.isFavorite ?: false,
             wallpaperOverride = if (extra != null) extra.wallpaperOverride else l?.wallpaperOverride,
+            serverId = if (extra != null) extra.serverId else l?.serverId,
             createdAt = r.createdAt, updatedAt = r.updatedAt, deleted = r.deleted,
         )
     }

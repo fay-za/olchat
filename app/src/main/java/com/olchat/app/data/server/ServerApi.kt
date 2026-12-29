@@ -172,6 +172,66 @@ class ServerApi @Inject constructor(
         authed { base, token -> get("$base/sync/pull?since=$since", token) },
     )
 
+    // ---------- discovery & community (public reads work signed out; likes/comments/follows need an account) ----------
+
+    private fun enc(v: String): String = java.net.URLEncoder.encode(v, "UTF-8")
+
+    /** GET that attaches the bearer token when signed in (so `liked` / `isFollowing` flags are filled) and still works signed out. */
+    private suspend fun publicGet(pathAndQuery: String): String =
+        if (isSignedIn()) authed { base, token -> get(base + pathAndQuery, token) } else sendBody(get(currentBaseUrl() + pathAndQuery))
+
+    suspend fun feed(): FeedResponse = decodeOrThrow(publicGet("/feed"))
+
+    suspend fun searchCharacters(q: String = "", category: String = "", tag: String = "", sort: String = "new", page: Int = 1, pageSize: Int = 20): PagedCharacters {
+        val query = buildList {
+            if (q.isNotBlank()) add("q=${enc(q)}")
+            if (category.isNotBlank()) add("category=${enc(category)}")
+            if (tag.isNotBlank()) add("tag=${enc(tag)}")
+            add("sort=${enc(sort)}"); add("page=$page"); add("pageSize=$pageSize")
+        }.joinToString("&")
+        return decodeOrThrow(publicGet("/characters?$query"))
+    }
+
+    suspend fun tags(): List<TagCount> = decodeOrThrow<TagListResponse>(publicGet("/tags")).items
+
+    suspend fun categories(): List<TagCount> = decodeOrThrow<TagListResponse>(publicGet("/categories")).items
+
+    suspend fun getCharacter(id: String): RemoteCharacter = decodeOrThrow(publicGet("/characters/${enc(id)}"))
+
+    suspend fun comments(characterId: String, page: Int = 1, pageSize: Int = 30): CommentPage =
+        decodeOrThrow(publicGet("/characters/${enc(characterId)}/comments?page=$page&pageSize=$pageSize"))
+
+    suspend fun creator(id: String): ServerUser = decodeOrThrow(publicGet("/users/${enc(id)}"))
+
+    suspend fun creatorCharacters(id: String, page: Int = 1, pageSize: Int = 20): PagedCharacters =
+        decodeOrThrow(publicGet("/users/${enc(id)}/characters?page=$page&pageSize=$pageSize"))
+
+    private suspend fun requireSignIn() { if (!isSignedIn()) throw ServerException(401, "signed_out", "Sign in under Settings → Account to do that.") }
+
+    suspend fun like(characterId: String) { requireSignIn(); authed { base, token -> Request.Builder().url("$base/characters/${enc(characterId)}/like").header("Authorization", "Bearer $token").post(ByteArray(0).toRequestBody(null)).build() } }
+    suspend fun unlike(characterId: String) { requireSignIn(); authed { base, token -> Request.Builder().url("$base/characters/${enc(characterId)}/like").header("Authorization", "Bearer $token").delete().build() } }
+
+    suspend fun postComment(characterId: String, body: String): ServerComment {
+        requireSignIn()
+        return decodeOrThrow(authed { base, token -> jsonRequest("POST", "$base/characters/${enc(characterId)}/comments", token, json.encodeToString(mapOf("body" to body))) })
+    }
+
+    suspend fun deleteComment(commentId: String) {
+        requireSignIn(); authed { base, token -> Request.Builder().url("$base/comments/${enc(commentId)}").header("Authorization", "Bearer $token").delete().build() }
+    }
+
+    suspend fun follow(userId: String) { requireSignIn(); authed { base, token -> Request.Builder().url("$base/users/${enc(userId)}/follow").header("Authorization", "Bearer $token").post(ByteArray(0).toRequestBody(null)).build() } }
+    suspend fun unfollow(userId: String) { requireSignIn(); authed { base, token -> Request.Builder().url("$base/users/${enc(userId)}/follow").header("Authorization", "Bearer $token").delete().build() } }
+
+    /** Creates (serverId == null) or updates the user's public copy of a character and returns the server row. */
+    suspend fun publishCharacter(serverId: String?, row: RemoteCharacter): RemoteCharacter {
+        requireSignIn()
+        val body = json.encodeToString(row)
+        return decodeOrThrow(authed { base, token -> if (serverId == null) jsonRequest("POST", "$base/characters", token, body) else jsonRequest("PUT", "$base/characters/${enc(serverId)}", token, body) })
+    }
+
+    suspend fun deleteRemoteCharacter(serverId: String) { requireSignIn(); authed { base, token -> Request.Builder().url("$base/characters/${enc(serverId)}").header("Authorization", "Bearer $token").delete().build() } }
+
     // ---------- low level ----------
 
     private fun get(url: String, token: String? = null): Request = Request.Builder().url(url).apply { if (token != null) header("Authorization", "Bearer $token") }.get().build()

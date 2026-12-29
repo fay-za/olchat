@@ -77,7 +77,7 @@ class HomeViewModel @Inject constructor(characters: CharacterRepository, chats: 
 }
 
 @Composable
-fun HomeScreen(onOpenCharacter: (String) -> Unit, onOpenChat: (String) -> Unit, onCreateCharacter: () -> Unit, banner: (@Composable () -> Unit)? = null, vm: HomeViewModel = hiltViewModel()) {
+fun HomeScreen(onOpenCharacter: (String) -> Unit, onOpenChat: (String) -> Unit, onCreateCharacter: () -> Unit, banner: (@Composable () -> Unit)? = null, onOpenDiscover: () -> Unit = {}, vm: HomeViewModel = hiltViewModel()) {
     val characters by vm.characters.collectAsState()
     val chats by vm.chats.collectAsState()
     var query by remember { mutableStateOf("") }
@@ -100,6 +100,10 @@ fun HomeScreen(onOpenCharacter: (String) -> Unit, onOpenChat: (String) -> Unit, 
                 placeholder = { Text("Search your characters") }, leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             )
             Spacer(Modifier.height(4.dp))
+            CardBox(modifier = Modifier.padding(vertical = 4.dp), onClick = onOpenDiscover) {
+                Text("Discover characters", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Browse public characters shared on the OLChat server — like, comment, follow creators and chat with any of them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (query.isNotBlank()) {
             item { Text("${results.size} result(s) for “${query.trim()}”", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp)) }

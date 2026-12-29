@@ -46,6 +46,8 @@ data class CharacterLocalData(
     val attribution: String? = null,
     val isFavorite: Boolean = false,
     val wallpaperOverride: WallpaperConfig? = null,
+    /** Server id of this character's public copy (null = not published). */
+    val serverId: String? = null,
 )
 
 @Serializable
@@ -60,7 +62,7 @@ data class RemoteCharacter(
     val scenarioText: String = "", val greeting: String = "", val exampleDialogue: String = "", val pronouns: String = "none",
     val category: String = "", val language: String = "en", val visibility: String = "private", val tags: List<String> = emptyList(),
     val card: CharacterCardDto? = null, val remixOfId: String? = null, val creatorId: String? = null, val creatorName: String = "",
-    val avatarUrl: String? = null, val likesCount: Int = 0, val commentsCount: Int = 0,
+    val avatarUrl: String? = null, val likesCount: Int = 0, val commentsCount: Int = 0, val liked: Boolean = false,
     val deleted: Boolean = false, val createdAt: Long = 0, val updatedAt: Long = 0,
 )
 
@@ -141,3 +143,30 @@ data class SyncPullResponse(
     val messages: List<RemoteMessage> = emptyList(), val pinnedMemories: List<RemotePinned> = emptyList(),
     val chatScenarioStates: List<RemoteScenarioState> = emptyList(), val tombstones: List<RemoteTombstone> = emptyList(),
 )
+
+// ---------- discovery / community ----------
+
+@Serializable
+data class TagCount(val name: String = "", val count: Int = 0)
+
+@Serializable
+data class TagListResponse(val items: List<TagCount> = emptyList())
+
+@Serializable
+data class PagedCharacters(
+    val items: List<RemoteCharacter> = emptyList(), val page: Int = 1, val pageSize: Int = 20, val total: Int = 0, val hasMore: Boolean = false,
+)
+
+@Serializable
+data class FeedResponse(
+    val featured: List<RemoteCharacter> = emptyList(), val trending: List<RemoteCharacter> = emptyList(),
+    val new: List<RemoteCharacter> = emptyList(), val recommended: List<RemoteCharacter> = emptyList(),
+)
+
+@Serializable
+data class ServerComment(
+    val id: String = "", val characterId: String = "", val userId: String = "", val username: String = "", val body: String = "", val createdAt: Long = 0,
+)
+
+@Serializable
+data class CommentPage(val items: List<ServerComment> = emptyList(), val total: Int = 0, val hasMore: Boolean = false)

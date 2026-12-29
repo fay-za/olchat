@@ -1,0 +1,54 @@
+package com.olchat.app.data.server
+
+import com.olchat.app.data.db.AppDatabase
+import com.olchat.app.data.db.CharacterEntity
+import com.olchat.app.data.db.CharacterSourceType
+import com.olchat.app.data.db.CharacterVisibility
+import com.olchat.app.data.repository.CharacterRepository
+import com.olchat.app.domain.util.AppClock
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Publishing local characters to the server's public directory and importing public characters into the local
+ * library (as an editable private copy linked by [CharacterEntity.serverId]).
+ */
+@Singleton
+class PublishingRepository @Inject constructor(
+    private val api: ServerApi,
+    private val characters: CharacterRepository,
+    private val db: AppDatabase,
+    private val clock: AppClock,
+) {
+    /** Creates or updates the public copy of [character]; stores the returned server id locally. Returns the updated local row. */
+    suspend fun publish(character: CharacterEntity): CharacterEntity {
+        val row = SyncMapper.toRemote(character).copy(visibility = "public")
+        val saved = api.publishCharacter(character.serverId, row)
+        characters.setServerId(character.id, saved.id)
+        return character.copy(serverId = saved.id)
+    }
+
+    /** Removes the public copy from the server (the local character is kept) and clears the local link. */
+    suspend fun unpublish(character: CharacterEntity) {
+        character.serverId?.let { api.deleteRemoteCharacter(it) }
+        characters.setServerId(character.id, null)
+    }
+
+    /** Returns the local copy of a server character, importing it first if needed. */
+    suspend fun importToLibrary(remote: RemoteCharacter): CharacterEntity {
+        db.characters().getAll().firstOrNull { it.serverId == remote.id && !it.deleted && it.sourceType == CharacterSourceType.SERVER }?.let { return it }
+        val now = clock.now()
+        val copy = CharacterEntity(
+            id = UUID.randomUUID().toString(), name = remote.name, tagline = remote.tagline, description = remote.description,
+            personality = remote.personality, scenarioText = remote.scenarioText, greeting = remote.greeting, exampleDialogue = remote.exampleDialogue,
+            pronouns = remote.pronouns.ifBlank { "none" }, tags = remote.tags, category = remote.category, language = remote.language.ifBlank { "en" },
+            visibility = CharacterVisibility.PRIVATE, creatorId = remote.creatorId, creatorName = remote.creatorName,
+            sourceType = CharacterSourceType.SERVER, sourceUrl = remote.id, remixOfId = remote.remixOfId,
+            attribution = "Published by ${remote.creatorName.ifBlank { "a community member" }}",
+            serverId = remote.id, createdAt = now, updatedAt = now, deleted = false,
+        )
+        db.characters().upsert(copy)
+        return copy
+    }
+}

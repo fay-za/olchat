@@ -57,6 +57,8 @@ data class CharacterEntity(
     val remixOfId: String? = null,
     val isFavorite: Boolean = false,
     val wallpaperOverride: WallpaperConfig? = null,
+    /** Server id of this character's public copy on the OLChat server (null = never published). */
+    val serverId: String? = null,
     val createdAt: Long,
     val updatedAt: Long,
     val deleted: Boolean = false,

@@ -288,7 +288,7 @@ interface ThemeDao {
         CharacterEntity::class, PersonaEntity::class, ChatEntity::class, MessageEntity::class, PinnedMemoryEntity::class,
         ScenarioEntity::class, ChatScenarioStateEntity::class, ProviderConfigEntity::class, ThemeEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
