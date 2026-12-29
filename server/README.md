@@ -51,6 +51,8 @@ systemctl enable --now olchat-api
 | Creators | `GET /users/:id`, `POST/DELETE /users/:id/follow`, `GET /users/:id/characters` |
 | Owned data | `/personas`, `/scenarios` (with milestones), `/chats`, `/chats/:id/messages`, `/messages/:id`, `/chats/:id/pinned`, `/pinned/:id`, `/chats/:id/summary`, `/chats/:id/scenario-state` |
 | Sync | `GET /sync/pull?since=<epochMs>`, `POST /sync/push` |
+| Friends | `GET /friends`, `GET /users/search?q=`, `POST /friends/requests` (`{username}`; auto-accepts if they already asked you), `POST /friends/requests/:id/accept`, `POST /friends/requests/:id/decline` (recipient declines, sender cancels), `DELETE /friends/:userId` |
+| Shared groups | `POST /groups` (`{id?, name, characters:[{id?, name, description, personality, pronouns, greeting}]}`; idempotent for members), `GET /groups`, `GET/PATCH /groups/:id`, `DELETE /groups/:id/members/me`, `GET/POST /groups/:id/messages` (`?since=<seq>` polling; message ids are client UUIDs and idempotent), `GET /groups/invites`, `POST /groups/:id/invites` (`{userId}`, mutual friends only), `POST /groups/invites/:id/accept`, `POST /groups/invites/:id/decline`, `DELETE /groups/invites/:id` |
 | Admin | `POST /admin/users/:id/disable`, `DELETE /admin/characters/:id`, `DELETE /admin/comments/:id` |
 
 ### Sync model

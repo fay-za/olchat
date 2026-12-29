@@ -22,6 +22,15 @@ export class MemoryRepository {
     this.scenarioStates = new Map();
     this.appearance = new Map(); // ownerId -> row
     this.tombstones = new Map(); // `${ownerId}:${type}:${id}` -> row
+    // social (0.12.0): friends + shared group chats
+    this.friendRequests = new Map(); // id -> row
+    this.friendships = new Map(); // `${lowUserId}:${highUserId}` -> row
+    this.groups = new Map(); // id -> row
+    this.groupMembers = new Map(); // `${groupId}:${userId}` -> row
+    this.groupCharacters = new Map(); // `${groupId}:${characterId}` -> row
+    this.groupInvites = new Map(); // id -> row
+    this.groupMessages = new Map(); // id -> row
+    this.groupMessageSeq = 0;
   }
 
   // ---------- users ----------
@@ -49,6 +58,11 @@ export class MemoryRepository {
     for (const [k, f] of this.follows) if (f.followerId === id || f.followeeId === id) this.follows.delete(k);
     for (const [k, t] of this.refreshTokens) if (t.userId === id) this.refreshTokens.delete(k);
     for (const [k, t] of this.tombstones) if (t.ownerId === id) this.tombstones.delete(k);
+    for (const [k, r] of this.friendRequests) if (r.fromUserId === id || r.toUserId === id) this.friendRequests.delete(k);
+    for (const [k, f] of this.friendships) if (f.userIdA === id || f.userIdB === id) this.friendships.delete(k);
+    for (const [k, m] of this.groupMembers) if (m.userId === id) this.groupMembers.delete(k);
+    for (const [k, i] of this.groupInvites) if (i.inviterId === id || i.inviteeId === id) this.groupInvites.delete(k);
+    for (const g of this.groups.values()) if (g.ownerId === id) { g.deleted = true; g.updatedAt = this.now(); }
     this.users.delete(id);
   }
 
@@ -331,6 +345,119 @@ export class MemoryRepository {
       }
       default: throw new Error('unsupported type');
     }
+  }
+
+  // ---------- friends (mutual) ----------
+  _friendKey(a, b) { return a < b ? `${a}:${b}` : `${b}:${a}`; }
+  async searchUsers(viewerId, q, limit = 20) {
+    const needle = String(q ?? '').trim().toLowerCase();
+    if (needle.length < 2) return [];
+    return clone([...this.users.values()].filter((u) => !u.deleted && !u.disabled && u.id !== viewerId && u.username.toLowerCase().includes(needle)).slice(0, limit));
+  }
+  async areFriends(a, b) { return this.friendships.has(this._friendKey(a, b)); }
+  async createFriendship(a, b, now) {
+    const [low, high] = a < b ? [a, b] : [b, a];
+    if (!this.friendships.has(`${low}:${high}`)) this.friendships.set(`${low}:${high}`, { userIdA: low, userIdB: high, createdAt: now });
+  }
+  async deleteFriendship(a, b) { this.friendships.delete(this._friendKey(a, b)); }
+  async listFriends(userId) {
+    const out = [];
+    for (const f of this.friendships.values()) {
+      const other = f.userIdA === userId ? f.userIdB : f.userIdB === userId ? f.userIdA : null;
+      const u = other ? this.users.get(other) : null;
+      if (u && !u.deleted) out.push({ id: u.id, username: u.username, since: f.createdAt });
+    }
+    return out.sort((a, b) => b.since - a.since);
+  }
+  async getFriendRequestBetween(a, b) {
+    return clone([...this.friendRequests.values()].find((r) => (r.fromUserId === a && r.toUserId === b) || (r.fromUserId === b && r.toUserId === a)) ?? null);
+  }
+  async getFriendRequest(id) { return clone(this.friendRequests.get(id) ?? null); }
+  async createFriendRequest(row) { this.friendRequests.set(row.id, { status: 'PENDING', ...row }); return clone(this.friendRequests.get(row.id)); }
+  async updateFriendRequest(id, patch) { const r = this.friendRequests.get(id); if (!r) return null; Object.assign(r, patch); return clone(r); }
+  async deleteFriendRequest(id) { this.friendRequests.delete(id); }
+  async listFriendRequests(userId) {
+    const incoming = []; const outgoing = [];
+    for (const r of this.friendRequests.values()) {
+      if (r.status !== 'PENDING') continue;
+      if (r.toUserId === userId) {
+        const u = this.users.get(r.fromUserId);
+        if (u && !u.deleted) incoming.push({ id: r.id, fromUserId: u.id, fromUsername: u.username, toUserId: userId, toUsername: this.users.get(userId)?.username ?? '', createdAt: r.createdAt });
+      } else if (r.fromUserId === userId) {
+        const u = this.users.get(r.toUserId);
+        if (u && !u.deleted) outgoing.push({ id: r.id, fromUserId: userId, fromUsername: this.users.get(userId)?.username ?? '', toUserId: u.id, toUsername: u.username, createdAt: r.createdAt });
+      }
+    }
+    return { incoming: incoming.sort((a, b) => b.createdAt - a.createdAt), outgoing: outgoing.sort((a, b) => b.createdAt - a.createdAt) };
+  }
+
+  // ---------- shared group chats ----------
+  async createGroup({ id, name, ownerId, characters, now }) {
+    this.groups.set(id, { id, name, ownerId, createdAt: now, updatedAt: now, deleted: false });
+    this.groupMembers.set(`${id}:${ownerId}`, { groupId: id, userId: ownerId, role: 'owner', joinedAt: now, deleted: false });
+    let pos = 0;
+    for (const c of characters) {
+      this.groupCharacters.set(`${id}:${c.id}`, { groupId: id, id: c.id, position: pos++, name: c.name, description: c.description ?? '', personality: c.personality ?? '', pronouns: c.pronouns ?? 'none', greeting: c.greeting ?? '', createdAt: now, updatedAt: now, deleted: false });
+    }
+    return this.getGroup(id);
+  }
+  async getGroupRow(id) { const g = this.groups.get(id); return g && !g.deleted ? clone(g) : null; }
+  async getGroup(id) {
+    const g = this.groups.get(id);
+    if (!g || g.deleted) return null;
+    const members = [...this.groupMembers.values()].filter((m) => m.groupId === id && !m.deleted)
+      .map((m) => ({ id: m.userId, username: this.users.get(m.userId)?.username ?? '', role: m.role }));
+    const characters = [...this.groupCharacters.values()].filter((c) => c.groupId === id && !c.deleted).sort((a, b) => a.position - b.position)
+      .map((c) => ({ id: c.id, name: c.name, description: c.description, personality: c.personality, pronouns: c.pronouns, greeting: c.greeting }));
+    return { ...clone(g), members, characters };
+  }
+  async isGroupMember(groupId, userId) { const m = this.groupMembers.get(`${groupId}:${userId}`); return !!(m && !m.deleted); }
+  async groupRole(groupId, userId) { const m = this.groupMembers.get(`${groupId}:${userId}`); return m && !m.deleted ? m.role : null; }
+  async listUserGroups(userId) {
+    const out = [];
+    for (const m of this.groupMembers.values()) {
+      if (m.userId !== userId || m.deleted) continue;
+      const g = await this.getGroup(m.groupId);
+      if (g) out.push(g);
+    }
+    return out.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+  async addGroupMember(groupId, userId, now) {
+    const k = `${groupId}:${userId}`; const cur = this.groupMembers.get(k);
+    this.groupMembers.set(k, { groupId, userId, role: cur?.role ?? 'member', joinedAt: cur?.joinedAt ?? now, deleted: false });
+    await this.touchGroup(groupId, now);
+  }
+  async removeGroupMember(groupId, userId, now) { const m = this.groupMembers.get(`${groupId}:${userId}`); if (m) m.deleted = true; await this.touchGroup(groupId, now); }
+  async touchGroup(id, now) { const g = this.groups.get(id); if (g) g.updatedAt = now; }
+  async renameGroup(id, name, now) { const g = this.groups.get(id); if (g) { g.name = name; g.updatedAt = now; } }
+  async deleteGroup(id, now) { const g = this.groups.get(id); if (g) { g.deleted = true; g.updatedAt = now; } }
+  async createGroupInvite(row) { this.groupInvites.set(row.id, { status: 'PENDING', ...row }); return clone(this.groupInvites.get(row.id)); }
+  async getGroupInvite(id) { return clone(this.groupInvites.get(id) ?? null); }
+  async getGroupInviteBetween(groupId, inviteeId) { return clone([...this.groupInvites.values()].find((i) => i.groupId === groupId && i.inviteeId === inviteeId) ?? null); }
+  async updateGroupInvite(id, patch) { const i = this.groupInvites.get(id); if (!i) return null; Object.assign(i, patch); return clone(i); }
+  async deleteGroupInvite(id) { this.groupInvites.delete(id); }
+  async listIncomingGroupInvites(userId) {
+    const out = [];
+    for (const i of this.groupInvites.values()) {
+      if (i.inviteeId !== userId || i.status !== 'PENDING') continue;
+      const g = await this.getGroup(i.groupId);
+      if (g && !(await this.isGroupMember(i.groupId, userId))) {
+        out.push({ id: i.id, groupId: g.id, groupName: g.name, inviterName: this.users.get(i.inviterId)?.username ?? '', toUserId: userId, createdAt: i.createdAt, memberCount: g.members.length, characterNames: g.characters.map((c) => c.name) });
+      }
+    }
+    return out.sort((a, b) => b.createdAt - a.createdAt);
+  }
+  async addGroupMessage(row) {
+    const seq = ++this.groupMessageSeq;
+    const m = { seq, deleted: false, ...row, senderName: row.senderName ?? this.users.get(row.senderId)?.username ?? '' };
+    this.groupMessages.set(m.id, m);
+    const g = this.groups.get(m.groupId);
+    if (g) g.updatedAt = m.createdAt;
+    return clone(m);
+  }
+  async getGroupMessage(id) { return clone(this.groupMessages.get(id) ?? null); }
+  async listGroupMessages(groupId, sinceSeq = 0, limit = 500) {
+    return clone([...this.groupMessages.values()].filter((m) => m.groupId === groupId && !m.deleted && m.seq > sinceSeq).sort((a, b) => a.seq - b.seq).slice(0, limit));
   }
 
   async close() { /* nothing to close */ }

@@ -486,3 +486,150 @@ test('request errors: bad JSON, body too large, naive auth rate limit', async ()
   assert.equal(last, 429);
   await app.close();
 });
+
+test('friends: requests, mutual accept, auto-accept, decline/cancel, search and unfriend', async () => {
+  const { app } = await makeApp();
+  const a = await register(app, 'alice'); const b = await register(app, 'bob'); const c = await register(app, 'carol'); const d = await register(app, 'dave');
+  // validation
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: a.headers, payload: { username: 'alice' } })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: a.headers, payload: { username: 'nobody' } })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, payload: { username: 'bob' } })).statusCode, 401);
+  assert.deepEqual((await app.inject({ method: 'GET', url: `${BASE}/users/search?q=a`, headers: a.headers })).json().items, [], 'search needs 2+ characters');
+
+  // a asks b
+  const req1 = await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: a.headers, payload: { username: 'bob' } });
+  assert.equal(req1.statusCode, 201); assert.equal(req1.json().status, 'pending');
+  const rid = req1.json().request.id;
+  const again = await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: a.headers, payload: { username: 'bob' } });
+  assert.equal(again.statusCode, 200); assert.equal(again.json().request.id, rid, 'repeating an outgoing request is idempotent');
+  // only the recipient sees it as incoming and can accept
+  const bFriends = (await app.inject({ method: 'GET', url: `${BASE}/friends`, headers: b.headers })).json();
+  assert.equal(bFriends.incoming.length, 1); assert.equal(bFriends.incoming[0].fromUsername, 'alice'); assert.equal(bFriends.friends.length, 0);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/friends`, headers: a.headers })).json().outgoing[0].toUsername, 'bob');
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/friends/requests/${rid}/accept`, headers: a.headers })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/friends/requests/${rid}/accept`, headers: c.headers })).statusCode, 404);
+  const accepted = await app.inject({ method: 'POST', url: `${BASE}/friends/requests/${rid}/accept`, headers: b.headers });
+  assert.equal(accepted.statusCode, 200); assert.equal(accepted.json().status, 'accepted'); assert.equal(accepted.json().friend.username, 'alice');
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/friends`, headers: a.headers })).json().friends[0].username, 'bob');
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/friends`, headers: b.headers })).json().friends[0].username, 'alice');
+  // already friends -> 409; profile shows isFriend
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: a.headers, payload: { username: 'bob' } })).statusCode, 409);
+  const profile = (await app.inject({ method: 'GET', url: `${BASE}/users/${a.user.id}`, headers: b.headers })).json();
+  assert.equal(profile.isFriend, true);
+
+  // auto-accept: carol asks alice, then alice asks carol -> instantly friends
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: c.headers, payload: { username: 'alice' } })).statusCode, 201);
+  const auto = await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: a.headers, payload: { username: 'carol' } });
+  assert.equal(auto.json().status, 'accepted'); assert.equal(auto.json().friend.username, 'carol');
+  assert.ok((await app.inject({ method: 'GET', url: `${BASE}/friends`, headers: c.headers })).json().friends.some((f) => f.username === 'alice'));
+
+  // decline and cancel
+  await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: d.headers, payload: { username: 'alice' } });
+  const dReq = (await app.inject({ method: 'GET', url: `${BASE}/friends`, headers: a.headers })).json().incoming.find((r) => r.fromUsername === 'dave');
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/friends/requests/${dReq.id}/decline`, headers: c.headers })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/friends/requests/${dReq.id}/decline`, headers: a.headers })).json().status, 'declined');
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/friends`, headers: a.headers })).json().incoming.length, 0);
+  const cancelReq = await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: d.headers, payload: { username: 'bob' } });
+  const cancel = await app.inject({ method: 'POST', url: `${BASE}/friends/requests/${cancelReq.json().request.id}/decline`, headers: d.headers });
+  assert.equal(cancel.json().status, 'cancelled');
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/friends`, headers: b.headers })).json().incoming.length, 0);
+  // a declined request can be sent again later
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: d.headers, payload: { username: 'alice' } })).statusCode, 201);
+
+  // search flags
+  const found = (await app.inject({ method: 'GET', url: `${BASE}/users/search?q=ali`, headers: b.headers })).json().items;
+  assert.equal(found.length, 1); assert.equal(found[0].username, 'alice'); assert.equal(found[0].isFriend, true);
+  const foundByD = (await app.inject({ method: 'GET', url: `${BASE}/users/search?q=ali`, headers: d.headers })).json().items[0];
+  assert.equal(foundByD.isFriend, false); assert.equal(foundByD.hasOutgoingRequest, true);
+  assert.ok((await app.inject({ method: 'GET', url: `${BASE}/users/search?q=car`, headers: a.headers })).json().items[0].isFriend);
+
+  // unfriend removes both sides
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/friends/${b.user.id}`, headers: a.headers })).statusCode, 204);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/friends`, headers: a.headers })).json().friends.some((f) => f.username === 'bob'), false);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/friends`, headers: b.headers })).json().friends.length, 0);
+  await app.close();
+});
+
+test('shared groups: invite mutual friends, accept, messages polling, rename, leave', async () => {
+  const { app } = await makeApp();
+  const a = await register(app, 'alice'); const b = await register(app, 'bob'); const c = await register(app, 'carol');
+  await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: b.headers, payload: { username: 'alice' } });
+  await app.inject({ method: 'POST', url: `${BASE}/friends/requests`, headers: a.headers, payload: { username: 'bob' } }); // auto-accept
+  const gid = '33333333-3333-4333-8333-333333333333'; const cid = '44444444-4444-4444-8444-444444444444';
+  const created = await app.inject({ method: 'POST', url: `${BASE}/groups`, headers: a.headers, payload: { id: gid, name: 'Book club', characters: [{ id: cid, name: 'Mira', description: 'Librarian', personality: 'Calm', pronouns: 'she/her', greeting: 'Hi' }, { name: 'Orin', personality: 'Grumpy' }] } });
+  assert.equal(created.statusCode, 201, created.body);
+  const group = created.json();
+  assert.equal(group.id, gid); assert.equal(group.name, 'Book club'); assert.equal(group.members.length, 1); assert.equal(group.members[0].role, 'owner');
+  assert.equal(group.characters.length, 2); assert.equal(group.characters[0].id, cid); assert.equal(group.characters[1].name, 'Orin'); assert.deepEqual(group.messages, []);
+  // idempotent for a member, forbidden for someone else
+  const again = await app.inject({ method: 'POST', url: `${BASE}/groups`, headers: a.headers, payload: { id: gid, name: 'Other', characters: [{ name: 'X' }] } });
+  assert.equal(again.statusCode, 200); assert.equal(again.json().name, 'Book club');
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/groups`, headers: c.headers, payload: { id: gid, characters: [{ name: 'X' }] } })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/groups`, headers: a.headers, payload: { characters: [] } })).statusCode, 400);
+
+  // invites: only mutual friends can be invited
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/invites`, headers: a.headers, payload: { userId: c.user.id } })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/invites`, headers: c.headers, payload: { userId: b.user.id } })).statusCode, 404);
+  const inv = await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/invites`, headers: a.headers, payload: { userId: b.user.id } });
+  assert.equal(inv.statusCode, 201); assert.equal(inv.json().toUserId, b.user.id); assert.equal(inv.json().groupName, 'Book club');
+  const invAgain = await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/invites`, headers: a.headers, payload: { userId: b.user.id } });
+  assert.equal(invAgain.statusCode, 200); assert.equal(invAgain.json().id, inv.json().id);
+  const bInvites = (await app.inject({ method: 'GET', url: `${BASE}/groups/invites`, headers: b.headers })).json().items;
+  assert.equal(bInvites.length, 1); assert.equal(bInvites[0].inviterName, 'alice'); assert.equal(bInvites[0].memberCount, 1);
+  assert.deepEqual(bInvites[0].characterNames, ['Mira', 'Orin']);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/invites`, headers: c.headers })).json().items.length, 0);
+  // non-members cannot peek or post
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/${gid}`, headers: b.headers })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/${gid}/messages`, headers: c.headers })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/groups/invites/${bInvites[0].id}/accept`, headers: c.headers })).statusCode, 404);
+
+  // b accepts -> member; both see the group
+  const joined = await app.inject({ method: 'POST', url: `${BASE}/groups/invites/${bInvites[0].id}/accept`, headers: b.headers });
+  assert.equal(joined.statusCode, 200); assert.equal(joined.json().members.length, 2);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups`, headers: b.headers })).json().items.length, 1);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/invites`, headers: b.headers })).json().items.length, 0);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/invites`, headers: a.headers, payload: { userId: b.user.id } })).statusCode, 409);
+
+  // messages: idempotent id, roles, seq polling
+  const m1 = '55555555-5555-4555-8555-555555555555';
+  const post1 = await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/messages`, headers: a.headers, payload: { id: m1, role: 'USER', text: 'Hi all!' } });
+  assert.equal(post1.statusCode, 201); assert.equal(post1.json().seq, 1); assert.equal(post1.json().senderName, 'alice'); assert.equal(post1.json().senderId, a.user.id);
+  const retry = await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/messages`, headers: a.headers, payload: { id: m1, role: 'USER', text: 'duplicate' } });
+  assert.equal(retry.json().seq, 1); assert.equal(retry.json().text, 'Hi all!');
+  const post2 = await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/messages`, headers: b.headers, payload: { role: 'CHARACTER', characterId: cid, text: '*waves* "Hello."' } });
+  assert.equal(post2.statusCode, 201); assert.equal(post2.json().seq, 2); assert.equal(post2.json().role, 'CHARACTER'); assert.equal(post2.json().senderName, 'Mira'); assert.equal(post2.json().characterId, cid);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/messages`, headers: b.headers, payload: { role: 'CHARACTER', characterId: '66666666-6666-4666-8666-666666666666', text: 'x' } })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/messages`, headers: b.headers, payload: { role: 'USER', text: '' } })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/messages`, headers: c.headers, payload: { role: 'USER', text: 'let me in' } })).statusCode, 404);
+  const since1 = (await app.inject({ method: 'GET', url: `${BASE}/groups/${gid}/messages?since=1`, headers: a.headers })).json().items;
+  assert.equal(since1.length, 1); assert.equal(since1[0].seq, 2);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/${gid}/messages?since=2`, headers: a.headers })).json().items.length, 0);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/${gid}`, headers: a.headers })).json().messages.length, 2);
+
+  // rename: owner only
+  assert.equal((await app.inject({ method: 'PATCH', url: `${BASE}/groups/${gid}`, headers: b.headers, payload: { name: 'Hacked' } })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'PATCH', url: `${BASE}/groups/${gid}`, headers: a.headers, payload: { name: 'Book club 2' } })).json().name, 'Book club 2');
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/${gid}`, headers: b.headers })).json().name, 'Book club 2');
+
+  // invites can be cancelled by the inviter; declined invites stop showing
+  const inv2 = (await app.inject({ method: 'POST', url: `${BASE}/groups/${gid}/invites`, headers: a.headers, payload: { userId: b.user.id } })).json();
+  assert.equal(inv2.status, undefined); // view shape
+  // b is already a member, so invite was rejected above (409) — test cancel with a fresh group + friend instead
+  const gid2 = '77777777-7777-4777-8777-777777777777';
+  await app.inject({ method: 'POST', url: `${BASE}/groups`, headers: b.headers, payload: { id: gid2, characters: [{ name: 'Solo' }] } });
+  const inv3 = (await app.inject({ method: 'POST', url: `${BASE}/groups/${gid2}/invites`, headers: b.headers, payload: { userId: a.user.id } })).json();
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/groups/invites/${inv3.id}`, headers: c.headers })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/groups/invites/${inv3.id}`, headers: b.headers })).statusCode, 204);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/invites`, headers: a.headers })).json().items.length, 0);
+  const inv4 = (await app.inject({ method: 'POST', url: `${BASE}/groups/${gid2}/invites`, headers: b.headers, payload: { userId: a.user.id } })).json();
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/groups/invites/${inv4.id}/decline`, headers: a.headers })).json().status, 'declined');
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/invites`, headers: a.headers })).json().items.length, 0);
+
+  // leaving: a member leaves, the owner closing removes the group
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/groups/${gid}/members/me`, headers: b.headers })).statusCode, 204);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/${gid}`, headers: b.headers })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/${gid}`, headers: a.headers })).json().members.length, 1);
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/groups/${gid}/members/me`, headers: a.headers })).statusCode, 204);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/groups/${gid}`, headers: a.headers })).statusCode, 404);
+  await app.close();
+});

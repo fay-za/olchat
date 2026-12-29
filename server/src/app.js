@@ -337,6 +337,7 @@ export async function buildApp({ config, repository, logger = false }) {
         id: u.id, username: u.username, createdAt: u.createdAt, publicCharacters: await repository.countPublicCharactersByOwner(u.id),
         followers: await repository.followerCount(u.id), following: await repository.followingCount(u.id),
         isFollowing: viewer ? await repository.isFollowing(viewer.id, u.id) : false, isMe: viewer?.id === u.id,
+        isFriend: viewer ? await repository.areFriends(viewer.id, u.id) : false,
       };
     }, { schema: { tags: ['community'], summary: 'Creator profile' } });
 
@@ -364,6 +365,222 @@ export async function buildApp({ config, repository, logger = false }) {
       const items = rows.slice(offset, offset + pageSize);
       return { items: await Promise.all(items.map((c) => charView(c, viewer))), total: rows.length, page, pageSize, hasMore: offset + items.length < rows.length };
     }, { schema: { tags: ['community'], summary: 'Public characters by a creator' } });
+
+
+    // ================= FRIENDS (mutual) =================
+    const friendRequestView = (r, incoming) => (incoming
+      ? { id: r.id, fromUserId: r.fromUserId, fromUsername: r.fromUsername, toUserId: r.toUserId, toUsername: r.toUsername, createdAt: r.createdAt }
+      : { id: r.id, fromUserId: r.fromUserId, fromUsername: r.fromUsername, toUserId: r.toUserId, toUsername: r.toUsername, createdAt: r.createdAt });
+
+    rGet('/friends', { preHandler: auth }, async (req) => {
+      const [friends, requests] = await Promise.all([repository.listFriends(req.user.id), repository.listFriendRequests(req.user.id)]);
+      return { friends, incoming: requests.incoming, outgoing: requests.outgoing };
+    }, { schema: { tags: ['friends'], summary: 'Mutual friends, incoming and outgoing friend requests' } });
+
+    rGet('/users/search', { preHandler: auth }, async (req) => {
+      const q = String(req.query?.q ?? '').trim();
+      if (q.length < 2) return { items: [] };
+      const [rows, requests] = await Promise.all([repository.searchUsers(req.user.id, q, 20), repository.listFriendRequests(req.user.id)]);
+      const items = [];
+      for (const u of rows) {
+        items.push({
+          id: u.id, username: u.username,
+          isFriend: await repository.areFriends(req.user.id, u.id),
+          hasIncomingRequest: requests.incoming.some((r) => r.fromUserId === u.id),
+          hasOutgoingRequest: requests.outgoing.some((r) => r.toUserId === u.id),
+        });
+      }
+      return { items };
+    }, { schema: { tags: ['friends'], summary: 'Find people by username (min 2 characters)' } });
+
+    rPost('/friends/requests', { preHandler: auth }, async (req, reply) => {
+      const body = requireObject(req.body);
+      const username = requireString(body.username, 'username', { max: 32, min: 1 }).trim();
+      if (username.toLowerCase() === req.user.username.toLowerCase()) throw badRequest('You cannot add yourself.', 'self_request');
+      const target = await repository.getUserByUsername(username);
+      if (!target || target.deleted || target.disabled) throw notFound('No account with that username on this server.');
+      if (await repository.areFriends(req.user.id, target.id)) throw new HttpError(409, 'already_friends', 'You are already friends.');
+      const now = nowMs();
+      const existing = await repository.getFriendRequestBetween(req.user.id, target.id);
+      if (existing && existing.status === 'PENDING') {
+        if (existing.fromUserId === target.id) {
+          // They had already asked us: this request accepts theirs.
+          await repository.updateFriendRequest(existing.id, { status: 'ACCEPTED', updatedAt: now });
+          await repository.createFriendship(req.user.id, target.id, now);
+          return reply.code(200).send({ status: 'accepted', friend: { id: target.id, username: target.username, since: now }, request: null });
+        }
+        return reply.code(200).send({ status: 'pending', friend: null, request: { id: existing.id, fromUserId: req.user.id, fromUsername: req.user.username, toUserId: target.id, toUsername: target.username, createdAt: existing.createdAt } });
+      }
+      const saved = existing
+        ? await repository.updateFriendRequest(existing.id, { fromUserId: req.user.id, toUserId: target.id, status: 'PENDING', updatedAt: now })
+        : await repository.createFriendRequest({ id: newId(), fromUserId: req.user.id, toUserId: target.id, status: 'PENDING', createdAt: now, updatedAt: now });
+      return reply.code(201).send({ status: 'pending', friend: null, request: { id: saved.id, fromUserId: req.user.id, fromUsername: req.user.username, toUserId: target.id, toUsername: target.username, createdAt: saved.createdAt } });
+    }, { schema: { tags: ['friends'], summary: 'Send a friend request by username (auto-accepts if they already asked you)' } });
+
+    rPost('/friends/requests/:id/accept', { preHandler: auth }, async (req) => {
+      const r = await repository.getFriendRequest(req.params.id);
+      if (!r || r.status !== 'PENDING' || r.toUserId !== req.user.id) throw notFound('Friend request not found.');
+      const now = nowMs();
+      await repository.updateFriendRequest(r.id, { status: 'ACCEPTED', updatedAt: now });
+      await repository.createFriendship(r.fromUserId, r.toUserId, now);
+      const other = await repository.getUserById(r.fromUserId);
+      return { status: 'accepted', friend: { id: other.id, username: other.username, since: now }, request: null };
+    }, { schema: { tags: ['friends'], summary: 'Accept an incoming friend request (becomes a mutual friendship)' } });
+
+    rPost('/friends/requests/:id/decline', { preHandler: auth }, async (req) => {
+      const r = await repository.getFriendRequest(req.params.id);
+      if (!r || r.status !== 'PENDING' || (r.toUserId !== req.user.id && r.fromUserId !== req.user.id)) throw notFound('Friend request not found.');
+      if (r.fromUserId === req.user.id) { await repository.deleteFriendRequest(r.id); return { status: 'cancelled' }; } // sender cancels
+      await repository.updateFriendRequest(r.id, { status: 'DECLINED', updatedAt: nowMs() });
+      return { status: 'declined' };
+    }, { schema: { tags: ['friends'], summary: 'Decline an incoming request (or cancel your own outgoing one)' } });
+
+    rDelete('/friends/:userId', { preHandler: auth }, async (req, reply) => {
+      if (!isUuid(req.params.userId)) throw notFound('User not found.');
+      await repository.deleteFriendship(req.user.id, req.params.userId);
+      return reply.code(204).send();
+    }, { schema: { tags: ['friends'], summary: 'Remove a friend (unfriend both ways)' } });
+
+    // ================= SHARED GROUP CHATS =================
+    const withGroupMessages = async (group) => ({ ...group, messages: await repository.listGroupMessages(group.id, 0, 500) });
+    const inviteView = (i, group, inviterName, toUserId) => ({
+      id: i.id, groupId: i.groupId, groupName: group.name, inviterName, toUserId, createdAt: i.createdAt,
+      memberCount: group.members.length, characterNames: group.characters.map((c) => c.name),
+    });
+    const loadGroup = async (id, userId, code = 'group_not_found') => {
+      const group = await repository.getGroup(id);
+      if (!group || !(await repository.isGroupMember(id, userId))) throw new HttpError(404, code, 'Group not found.');
+      return group;
+    };
+
+    rPost('/groups', { preHandler: auth }, async (req, reply) => {
+      const body = requireObject(req.body);
+      const charsIn = Array.isArray(body.characters) ? body.characters.slice(0, 12) : [];
+      if (charsIn.length === 0) throw badRequest('A group needs at least one character.', 'invalid_characters');
+      if (body.id !== undefined && body.id !== null && !isUuid(body.id)) throw badRequest('Group id must be a UUID.', 'invalid_id');
+      const id = isUuid(body.id) ? body.id : newId();
+      const existing = await repository.getGroup(id);
+      if (existing) {
+        if (!(await repository.isGroupMember(id, req.user.id))) throw forbidden('That group belongs to someone else.', 'group_taken');
+        return withGroupMessages(existing); // idempotent: the chat was already shared from this or another device
+      }
+      const now = nowMs();
+      const characters = [];
+      for (const c of charsIn) {
+        if (!c || typeof c !== 'object' || Array.isArray(c)) throw badRequest('Each character must be an object.', 'invalid_characters');
+        characters.push({
+          id: isUuid(c.id) ? c.id : newId(), name: requireString(c.name ?? 'Character', 'character.name', { max: 120, min: 1 }).trim(),
+          description: optString(c.description, 'character.description', { max: 8000 }), personality: optString(c.personality, 'character.personality', { max: 8000 }),
+          pronouns: ['she/her', 'he/him', 'they/them', 'none'].includes(c.pronouns) ? c.pronouns : 'none', greeting: optString(c.greeting, 'character.greeting', { max: 8000 }),
+        });
+      }
+      const name = optString(body.name, 'name', { max: 200 }).trim() || characters.map((c) => c.name).join(' & ');
+      const group = await repository.createGroup({ id, name, ownerId: req.user.id, characters, now });
+      return reply.code(201).send(await withGroupMessages(group));
+    }, { schema: { tags: ['groups'], summary: 'Share a group chat (idempotent when the chat id already exists for you)' } });
+
+    rGet('/groups', { preHandler: auth }, async (req) => ({ items: (await repository.listUserGroups(req.user.id)).map((g) => ({ ...g, messages: [] })) }),
+      { schema: { tags: ['groups'], summary: 'Shared group chats you are a member of' } });
+
+    rGet('/groups/invites', { preHandler: auth }, async (req) => ({ items: await repository.listIncomingGroupInvites(req.user.id) }),
+      { schema: { tags: ['groups'], summary: 'Pending invitations to friends\' group chats' } });
+
+    rPost('/groups/invites/:id/accept', { preHandler: auth }, async (req) => {
+      const inv = await repository.getGroupInvite(req.params.id);
+      if (!inv || inv.status !== 'PENDING' || inv.inviteeId !== req.user.id) throw notFound('Invitation not found.');
+      const group = await repository.getGroup(inv.groupId);
+      if (!group) throw notFound('This group no longer exists.');
+      const now = nowMs();
+      await repository.addGroupMember(inv.groupId, req.user.id, now);
+      await repository.updateGroupInvite(inv.id, { status: 'ACCEPTED', updatedAt: now });
+      return withGroupMessages(await repository.getGroup(inv.groupId));
+    }, { schema: { tags: ['groups'], summary: 'Accept a group invitation; returns the group with members, characters and messages' } });
+
+    rPost('/groups/invites/:id/decline', { preHandler: auth }, async (req) => {
+      const inv = await repository.getGroupInvite(req.params.id);
+      if (!inv || inv.status !== 'PENDING' || inv.inviteeId !== req.user.id) throw notFound('Invitation not found.');
+      await repository.updateGroupInvite(inv.id, { status: 'DECLINED', updatedAt: nowMs() });
+      return { status: 'declined' };
+    }, { schema: { tags: ['groups'], summary: 'Decline a group invitation' } });
+
+    rDelete('/groups/invites/:id', { preHandler: auth }, async (req, reply) => {
+      const inv = await repository.getGroupInvite(req.params.id);
+      if (!inv || (inv.inviterId !== req.user.id && inv.inviteeId !== req.user.id)) throw notFound('Invitation not found.');
+      await repository.deleteGroupInvite(inv.id);
+      return reply.code(204).send();
+    }, { schema: { tags: ['groups'], summary: 'Cancel an invitation you sent' } });
+
+    rGet('/groups/:id', { preHandler: auth }, async (req) => {
+      if (!isUuid(req.params.id)) throw notFound('Group not found.');
+      return withGroupMessages(await loadGroup(req.params.id, req.user.id));
+    }, { schema: { tags: ['groups'], summary: 'One shared group with members, characters and messages' } });
+
+    rPatch('/groups/:id', { preHandler: auth }, async (req) => {
+      if (!isUuid(req.params.id)) throw notFound('Group not found.');
+      const group = await loadGroup(req.params.id, req.user.id);
+      if (group.ownerId !== req.user.id) throw forbidden('Only the group owner can rename it.');
+      const body = requireObject(req.body);
+      const name = requireString(body.name ?? '', 'name', { max: 200, min: 1 }).trim();
+      await repository.renameGroup(group.id, name, nowMs());
+      return withGroupMessages(await repository.getGroup(group.id));
+    }, { schema: { tags: ['groups'], summary: 'Rename a shared group (owner only)' } });
+
+    rPost('/groups/:id/invites', { preHandler: auth }, async (req, reply) => {
+      if (!isUuid(req.params.id)) throw notFound('Group not found.');
+      const group = await loadGroup(req.params.id, req.user.id);
+      const body = requireObject(req.body);
+      if (!isUuid(body.userId)) throw badRequest('userId must be a UUID.', 'invalid_user');
+      if (!(await repository.areFriends(req.user.id, body.userId))) throw forbidden('You can only invite your friends.', 'not_friends');
+      if (await repository.isGroupMember(group.id, body.userId)) throw new HttpError(409, 'already_member', 'They are already in this group.');
+      const now = nowMs();
+      const existing = await repository.getGroupInviteBetween(group.id, body.userId);
+      if (existing && existing.status === 'PENDING') return reply.code(200).send(inviteView(existing, group, req.user.username, body.userId));
+      const saved = existing
+        ? await repository.updateGroupInvite(existing.id, { inviterId: req.user.id, status: 'PENDING', createdAt: now, updatedAt: now })
+        : await repository.createGroupInvite({ id: newId(), groupId: group.id, inviterId: req.user.id, inviteeId: body.userId, status: 'PENDING', createdAt: now, updatedAt: now });
+      return reply.code(201).send(inviteView(saved, group, req.user.username, body.userId));
+    }, { schema: { tags: ['groups'], summary: 'Invite a mutual friend to a shared group' } });
+
+    rDelete('/groups/:id/members/me', { preHandler: auth }, async (req, reply) => {
+      if (!isUuid(req.params.id)) throw notFound('Group not found.');
+      const group = await repository.getGroupRow(req.params.id);
+      if (!group || !(await repository.isGroupMember(req.params.id, req.user.id))) throw notFound('Group not found.');
+      const now = nowMs();
+      if (group.ownerId === req.user.id) await repository.deleteGroup(req.params.id, now); // owner leaving closes the group
+      else await repository.removeGroupMember(req.params.id, req.user.id, now);
+      return reply.code(204).send();
+    }, { schema: { tags: ['groups'], summary: 'Leave a shared group (the owner closing it removes it for everyone)' } });
+
+    rGet('/groups/:id/messages', { preHandler: auth }, async (req) => {
+      if (!isUuid(req.params.id)) throw notFound('Group not found.');
+      await loadGroup(req.params.id, req.user.id);
+      const since = parseSince(req.query?.since);
+      return { items: await repository.listGroupMessages(req.params.id, since, 500) };
+    }, { schema: { tags: ['groups'], summary: 'Messages after sequence number `since` (poll with the last seen seq)' } });
+
+    rPost('/groups/:id/messages', { preHandler: auth }, async (req, reply) => {
+      if (!isUuid(req.params.id)) throw notFound('Group not found.');
+      const group = await loadGroup(req.params.id, req.user.id);
+      const body = requireObject(req.body);
+      const messageId = isUuid(body.id) ? body.id : newId();
+      const prior = await repository.getGroupMessage(messageId);
+      if (prior) { // idempotent retry of the same client-generated message id
+        if (prior.groupId !== group.id) throw new HttpError(409, 'id_conflict', 'That message id belongs to another group.');
+        return prior;
+      }
+      const role = body.role === 'CHARACTER' ? 'CHARACTER' : 'USER';
+      const text = requireString(body.text, 'text', { max: 10000, min: 1 });
+      let character = null;
+      if (role === 'CHARACTER') {
+        character = group.characters.find((c) => c.id === body.characterId);
+        if (!character) throw badRequest('Unknown character for this group.', 'invalid_character');
+      }
+      const saved = await repository.addGroupMessage({
+        id: messageId, groupId: group.id, senderId: req.user.id, senderName: role === 'CHARACTER' ? character.name : req.user.username,
+        role, characterId: character?.id ?? null, text, createdAt: nowMs(),
+      });
+      return reply.code(201).send(saved);
+    }, { schema: { tags: ['groups'], summary: 'Post a message (member text or an AI character reply) to a shared group' } });
 
     // ================= PERSONAS =================
     const personaFromBody = (b, existing, now) => {

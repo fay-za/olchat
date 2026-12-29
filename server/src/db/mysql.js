@@ -68,6 +68,125 @@ export class MySqlRepository {
   async q(sql, params = []) { const [rows] = await this.pool.query(sql, params); return rows; }
   async one(sql, params = []) { const rows = await this.q(sql, params); return rows[0] ?? null; }
   async exec(sql, params = []) { return this.pool.query(sql, params); }
+  // ---------- friends (mutual) ----------
+  async searchUsers(viewerId, q, limit = 20) {
+    const needle = String(q ?? '').trim();
+    if (needle.length < 2) return [];
+    const rows = await this.q('SELECT id, username, created_at FROM users WHERE deleted = 0 AND disabled = 0 AND id <> ? AND username LIKE ? ORDER BY username ASC LIMIT ?', [viewerId, `%${needle.replace(/[%_]/g, '')}%`, limit]);
+    return rows.map((r) => ({ id: r.id, username: r.username, createdAt: num(r.created_at) }));
+  }
+  _friendPair(a, b) { return a < b ? [a, b] : [b, a]; }
+  async areFriends(a, b) { const [low, high] = this._friendPair(a, b); return !!(await this.one('SELECT 1 AS x FROM friendships WHERE user_low = ? AND user_high = ?', [low, high])); }
+  async createFriendship(a, b, now) { const [low, high] = this._friendPair(a, b); await this.exec('INSERT IGNORE INTO friendships (user_low, user_high, created_at) VALUES (?,?,?)', [low, high, now]); }
+  async deleteFriendship(a, b) { const [low, high] = this._friendPair(a, b); await this.exec('DELETE FROM friendships WHERE user_low = ? AND user_high = ?', [low, high]); }
+  async listFriends(userId) {
+    const rows = await this.q('SELECT u.id AS id, u.username AS username, f.created_at AS since FROM friendships f JOIN users u ON u.id = IF(f.user_low = ?, f.user_high, f.user_low) WHERE (f.user_low = ? OR f.user_high = ?) AND u.deleted = 0 ORDER BY f.created_at DESC', [userId, userId, userId]);
+    return rows.map((r) => ({ id: r.id, username: r.username, since: num(r.since) }));
+  }
+  _mapFriendRequest(r) { return { id: r.id, fromUserId: r.from_user_id, toUserId: r.to_user_id, status: r.status, createdAt: num(r.created_at), updatedAt: num(r.updated_at) }; }
+  async getFriendRequest(id) { const r = await this.one('SELECT * FROM friend_requests WHERE id = ?', [id]); return r ? this._mapFriendRequest(r) : null; }
+  async getFriendRequestBetween(a, b) { const r = await this.one('SELECT * FROM friend_requests WHERE (from_user_id = ? AND to_user_id = ?) OR (from_user_id = ? AND to_user_id = ?) LIMIT 1', [a, b, b, a]); return r ? this._mapFriendRequest(r) : null; }
+  async createFriendRequest(row) { await this.exec('INSERT INTO friend_requests (id, from_user_id, to_user_id, status, created_at, updated_at) VALUES (?,?,?,?,?,?)', [row.id, row.fromUserId, row.toUserId, 'PENDING', row.createdAt, row.updatedAt ?? row.createdAt]); return this.getFriendRequest(row.id); }
+  async updateFriendRequest(id, patch) {
+    const sets = []; const params = [];
+    if ('fromUserId' in patch) { sets.push('from_user_id = ?'); params.push(patch.fromUserId); }
+    if ('toUserId' in patch) { sets.push('to_user_id = ?'); params.push(patch.toUserId); }
+    if ('status' in patch) { sets.push('status = ?'); params.push(patch.status); }
+    sets.push('updated_at = ?'); params.push(patch.updatedAt ?? Date.now());
+    params.push(id);
+    await this.exec(`UPDATE friend_requests SET ${sets.join(', ')} WHERE id = ?`, params);
+    return this.getFriendRequest(id);
+  }
+  async deleteFriendRequest(id) { await this.exec('DELETE FROM friend_requests WHERE id = ?', [id]); }
+  async listFriendRequests(userId) {
+    const incoming = await this.q("SELECT fr.id, fr.from_user_id, fr.to_user_id, fr.created_at, u.username AS from_username FROM friend_requests fr JOIN users u ON u.id = fr.from_user_id WHERE fr.to_user_id = ? AND fr.status = 'PENDING' AND u.deleted = 0 ORDER BY fr.created_at DESC", [userId]);
+    const outgoing = await this.q("SELECT fr.id, fr.from_user_id, fr.to_user_id, fr.created_at, u.username AS to_username FROM friend_requests fr JOIN users u ON u.id = fr.to_user_id WHERE fr.from_user_id = ? AND fr.status = 'PENDING' AND u.deleted = 0 ORDER BY fr.created_at DESC", [userId]);
+    const me = await this.getUserById(userId);
+    return {
+      incoming: incoming.map((r) => ({ id: r.id, fromUserId: r.from_user_id, fromUsername: r.from_username, toUserId: r.to_user_id, toUsername: me?.username ?? '', createdAt: num(r.created_at) })),
+      outgoing: outgoing.map((r) => ({ id: r.id, fromUserId: r.from_user_id, fromUsername: me?.username ?? '', toUserId: r.to_user_id, toUsername: r.to_username, createdAt: num(r.created_at) })),
+    };
+  }
+
+  // ---------- shared group chats ----------
+  async createGroup({ id, name, ownerId, characters, now }) {
+    await this.exec('INSERT INTO group_chats (id, name, owner_id, created_at, updated_at, deleted) VALUES (?,?,?,?,?,0)', [id, name, ownerId, now, now]);
+    await this.exec('INSERT INTO group_chat_members (group_id, user_id, role, joined_at, deleted) VALUES (?,?,?,?,0)', [id, ownerId, 'owner', now]);
+    let pos = 0;
+    for (const c of characters) {
+      await this.exec('INSERT INTO group_chat_characters (group_id, id, position, name, description, personality, pronouns, greeting, created_at, updated_at, deleted) VALUES (?,?,?,?,?,?,?,?,?,?,0)',
+        [id, c.id, pos++, c.name, c.description ?? '', c.personality ?? '', c.pronouns ?? 'none', c.greeting ?? '', now, now]);
+    }
+    return this.getGroup(id);
+  }
+  async getGroupRow(id) {
+    const r = await this.one('SELECT * FROM group_chats WHERE id = ? AND deleted = 0', [id]);
+    return r ? { id: r.id, name: r.name, ownerId: r.owner_id, createdAt: num(r.created_at), updatedAt: num(r.updated_at), deleted: false } : null;
+  }
+  async getGroup(id) {
+    const g = await this.getGroupRow(id); if (!g) return null;
+    const members = await this.q('SELECT m.user_id, m.role, u.username FROM group_chat_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ? AND m.deleted = 0 ORDER BY m.joined_at ASC', [id]);
+    const chars = await this.q('SELECT * FROM group_chat_characters WHERE group_id = ? AND deleted = 0 ORDER BY position ASC', [id]);
+    return {
+      ...g,
+      members: members.map((m) => ({ id: m.user_id, username: m.username, role: m.role })),
+      characters: chars.map((c) => ({ id: c.id, name: c.name, description: c.description, personality: c.personality, pronouns: c.pronouns, greeting: c.greeting })),
+    };
+  }
+  async isGroupMember(groupId, userId) { return !!(await this.one('SELECT 1 AS x FROM group_chat_members WHERE group_id = ? AND user_id = ? AND deleted = 0', [groupId, userId])); }
+  async groupRole(groupId, userId) { const r = await this.one('SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ? AND deleted = 0', [groupId, userId]); return r?.role ?? null; }
+  async listUserGroups(userId) {
+    const rows = await this.q('SELECT group_id FROM group_chat_members WHERE user_id = ? AND deleted = 0', [userId]);
+    const out = [];
+    for (const r of rows) { const g = await this.getGroup(r.group_id); if (g) out.push(g); }
+    return out.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+  async addGroupMember(groupId, userId, now) {
+    await this.exec('INSERT INTO group_chat_members (group_id, user_id, role, joined_at, deleted) VALUES (?,?,?,?,0) ON DUPLICATE KEY UPDATE deleted = 0', [groupId, userId, 'member', now]);
+    await this.touchGroup(groupId, now);
+  }
+  async removeGroupMember(groupId, userId, now) { await this.exec('UPDATE group_chat_members SET deleted = 1 WHERE group_id = ? AND user_id = ?', [groupId, userId]); await this.touchGroup(groupId, now); }
+  async touchGroup(id, now) { await this.exec('UPDATE group_chats SET updated_at = ? WHERE id = ?', [now, id]); }
+  async renameGroup(id, name, now) { await this.exec('UPDATE group_chats SET name = ?, updated_at = ? WHERE id = ?', [name, now, id]); }
+  async deleteGroup(id, now) { await this.exec('UPDATE group_chats SET deleted = 1, updated_at = ? WHERE id = ?', [now, id]); }
+  _mapGroupInvite(r) { return { id: r.id, groupId: r.group_id, inviterId: r.inviter_id, inviteeId: r.invitee_id, status: r.status, createdAt: num(r.created_at), updatedAt: num(r.updated_at) }; }
+  async createGroupInvite(row) { await this.exec('INSERT INTO group_chat_invites (id, group_id, inviter_id, invitee_id, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', [row.id, row.groupId, row.inviterId, row.inviteeId, 'PENDING', row.createdAt, row.createdAt]); return this.getGroupInvite(row.id); }
+  async getGroupInvite(id) { const r = await this.one('SELECT * FROM group_chat_invites WHERE id = ?', [id]); return r ? this._mapGroupInvite(r) : null; }
+  async getGroupInviteBetween(groupId, inviteeId) { const r = await this.one('SELECT * FROM group_chat_invites WHERE group_id = ? AND invitee_id = ? LIMIT 1', [groupId, inviteeId]); return r ? this._mapGroupInvite(r) : null; }
+  async updateGroupInvite(id, patch) {
+    const sets = []; const params = [];
+    if ('inviterId' in patch) { sets.push('inviter_id = ?'); params.push(patch.inviterId); }
+    if ('status' in patch) { sets.push('status = ?'); params.push(patch.status); }
+    if ('createdAt' in patch) { sets.push('created_at = ?'); params.push(patch.createdAt); }
+    sets.push('updated_at = ?'); params.push(patch.updatedAt ?? Date.now());
+    params.push(id);
+    await this.exec(`UPDATE group_chat_invites SET ${sets.join(', ')} WHERE id = ?`, params);
+    return this.getGroupInvite(id);
+  }
+  async deleteGroupInvite(id) { await this.exec('DELETE FROM group_chat_invites WHERE id = ?', [id]); }
+  async listIncomingGroupInvites(userId) {
+    const rows = await this.q("SELECT i.id, i.group_id, i.inviter_id, i.created_at, g.name AS group_name, u.username AS inviter_name FROM group_chat_invites i JOIN group_chats g ON g.id = i.group_id AND g.deleted = 0 JOIN users u ON u.id = i.inviter_id WHERE i.invitee_id = ? AND i.status = 'PENDING' ORDER BY i.created_at DESC", [userId]);
+    const out = [];
+    for (const r of rows) {
+      if (await this.isGroupMember(r.group_id, userId)) continue;
+      const g = await this.getGroup(r.group_id); if (!g) continue;
+      out.push({ id: r.id, groupId: r.group_id, groupName: g.name, inviterName: r.inviter_name, toUserId: userId, createdAt: num(r.created_at), memberCount: g.members.length, characterNames: g.characters.map((c) => c.name) });
+    }
+    return out;
+  }
+  _mapGroupMessage(r) { return { id: r.id, groupId: r.group_id, senderId: r.sender_id ?? null, senderName: r.sender_name ?? '', role: r.role, characterId: r.character_id ?? null, text: r.text, seq: num(r.seq), createdAt: num(r.created_at) }; }
+  async addGroupMessage(row) {
+    await this.exec('INSERT INTO group_chat_messages (id, group_id, sender_id, sender_name, role, character_id, text, created_at, deleted) VALUES (?,?,?,?,?,?,?,?,0)',
+      [row.id, row.groupId, row.senderId ?? null, row.senderName ?? '', row.role, row.characterId ?? null, row.text, row.createdAt]);
+    await this.touchGroup(row.groupId, row.createdAt);
+    return this.getGroupMessage(row.id);
+  }
+  async getGroupMessage(id) { const r = await this.one('SELECT * FROM group_chat_messages WHERE id = ?', [id]); return r ? this._mapGroupMessage(r) : null; }
+  async listGroupMessages(groupId, sinceSeq = 0, limit = 500) {
+    const rows = await this.q('SELECT * FROM group_chat_messages WHERE group_id = ? AND deleted = 0 AND seq > ? ORDER BY seq ASC LIMIT ?', [groupId, sinceSeq, limit]);
+    return rows.map((r) => this._mapGroupMessage(r));
+  }
+
   async close() { await this.pool.end(); }
 
   // ---------- users ----------
