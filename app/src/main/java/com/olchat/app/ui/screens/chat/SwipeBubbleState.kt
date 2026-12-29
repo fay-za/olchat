@@ -86,7 +86,7 @@ class SwipeBubbleState internal constructor(private val scope: CoroutineScope, p
     private suspend fun slideOutAndThen(dir: Int, then: () -> Unit) {
         val startX = offsetPx
         val startA = alpha
-        val endX = -dir * widthPx * 1.15f
+        val endX = SwipeGesture.exitOffset(dir, widthPx)
         animate(0f, 1f, animationSpec = tween(180, easing = FastOutLinearInEasing)) { t, _ ->
             offsetPx = startX + (endX - startX) * t
             alpha = startA + (0f - startA) * t

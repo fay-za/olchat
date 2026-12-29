@@ -58,6 +58,8 @@ data class AppSettings(
     /** Server timestamp (epoch ms) of the last successful sync pull. */
     val lastSyncAt: Long = 0,
     val autoSync: Boolean = true,
+    /** Release tag ("v0.12.1") of an update the user chose "Not now" for; a newer release shows the notice again. */
+    val updateNoticeDismissedVersion: String = "",
 ) {
     companion object { const val DEFAULT_SERVER_URL = "https://spacegd.online/olchat-api" }
 }
@@ -100,6 +102,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
             serverUsername = p[SERVER_USERNAME] ?: d.serverUsername,
             lastSyncAt = p[LAST_SYNC_AT] ?: d.lastSyncAt,
             autoSync = p[AUTO_SYNC] ?: d.autoSync,
+            updateNoticeDismissedVersion = p[UPDATE_DISMISSED] ?: d.updateNoticeDismissedVersion,
         )
     }
 
@@ -139,6 +142,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     suspend fun setServerUsername(name: String) = edit { p -> if (name.isBlank()) p.remove(SERVER_USERNAME) else p[SERVER_USERNAME] = name }
     suspend fun setLastSyncAt(ts: Long) = edit { it[LAST_SYNC_AT] = ts }
     suspend fun setAutoSync(v: Boolean) = edit { it[AUTO_SYNC] = v }
+    suspend fun setUpdateNoticeDismissedVersion(tag: String) = edit { it[UPDATE_DISMISSED] = tag }
 
     /** Used by full restore from the persistent folder (appearance + behavior settings, never secrets). */
     suspend fun current(): AppSettings = settings.first()
@@ -185,5 +189,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         val SERVER_USERNAME = stringPreferencesKey("server_username")
         val LAST_SYNC_AT = longPreferencesKey("last_sync_at")
         val AUTO_SYNC = booleanPreferencesKey("auto_sync")
+        val UPDATE_DISMISSED = stringPreferencesKey("update_notice_dismissed_version")
     }
 }

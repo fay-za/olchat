@@ -17,6 +17,7 @@ cooldowns or waiting rooms.
   comment, follow creators, and chat with any character as a private local copy.
 - Group chats: several characters in one conversation; they take turns or answer `@Name` mentions.
 - Hands-free voice calls: replies are read aloud, the mic listens, and you can type instead at any time.
+- Update notice: checks the latest GitHub release on start, shows a dismissible banner with a link to it, and offers a manual check under Settings → General → Updates.
 - Friends (mutual, by username) and shared group chats: invite friends from a group chat; everyone sees the same
   characters, messages and AI replies while the chat is open on their device.
 

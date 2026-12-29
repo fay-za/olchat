@@ -23,6 +23,9 @@ object SwipeGesture {
     /** While dragging, the bubble fades a little as it moves away from the centre. */
     fun dragAlpha(offsetPx: Float, widthPx: Float): Float = (1f - kotlin.math.abs(offsetPx) / (widthPx * 1.6f)).coerceIn(0.4f, 1f)
 
-    /** Where the new message starts before sliding in: opposite side of the direction the old one left to. */
+    /** Where the old message slides off to: the same side as the swipe (left swipe -> off to the left). */
+    fun exitOffset(direction: Int, widthPx: Float): Float = direction * widthPx * 1.15f
+
+    /** Where the new message starts before sliding in: the opposite side of where the old one left to. */
     fun incomingOffset(direction: Int, widthPx: Float): Float = -direction * widthPx * 0.35f
 }

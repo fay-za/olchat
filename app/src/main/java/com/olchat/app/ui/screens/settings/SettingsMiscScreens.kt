@@ -205,6 +205,9 @@ fun GeneralSettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewMo
             SettingSwitch("Show asterisks", "Show the *asterisks* around actions instead of hiding them.", s.showAsterisks, vm::setShowAsterisks)
             SettingSwitch("Show quotation marks", "Show the \"quotes\" around spoken dialogue instead of hiding them.", s.showQuotes, vm::setShowQuotes)
             HelpLine("Colours, bold/italic/underline and relative sizes for actions and dialogue are part of your theme — edit them in Appearance → theme editor.")
+
+            SectionHeader("Updates")
+            UpdateCheckRow()
         }
     }
 }

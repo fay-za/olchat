@@ -44,6 +44,15 @@ class SwipeGestureTest {
         assertEquals(0.4f, SwipeGesture.dragAlpha(-width * 5f, width), 0.0001f)
     }
 
+    @Test fun oldMessageSlidesOffToTheSideTheUserSwiped() {
+        // swipe left (NEXT): the old bubble leaves to the LEFT (negative x)
+        assertTrue(SwipeGesture.exitOffset(SwipeGesture.NEXT, width) < 0f)
+        // swipe right (PREV): it leaves to the RIGHT
+        assertTrue(SwipeGesture.exitOffset(SwipeGesture.PREV, width) > 0f)
+        // and the new message always enters from the opposite side
+        assertEquals(-SwipeGesture.exitOffset(SwipeGesture.NEXT, width), SwipeGesture.incomingOffset(SwipeGesture.NEXT, width) * (1.15f / 0.35f), 0.01f)
+    }
+
     @Test fun incomingMessageComesFromTheOppositeSide() {
         // old left message left to the left (NEXT = -1): the new one slides in from the right (+)
         assertTrue(SwipeGesture.incomingOffset(SwipeGesture.NEXT, width) > 0f)

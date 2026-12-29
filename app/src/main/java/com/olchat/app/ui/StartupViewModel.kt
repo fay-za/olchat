@@ -34,6 +34,8 @@ import com.olchat.app.data.mirror.RestoreMode
 import com.olchat.app.data.mirror.RestoreOffer
 import com.olchat.app.data.repository.ThemeRepository
 import com.olchat.app.data.server.SyncRepository
+import com.olchat.app.data.update.UpdateRepository
+import com.olchat.app.domain.update.UpdateInfo
 import com.olchat.app.data.settings.AppSettings
 import com.olchat.app.data.settings.SettingsRepository
 import com.olchat.app.ui.components.CardBox
@@ -58,6 +60,7 @@ class StartupViewModel @Inject constructor(
     themeRepo: ThemeRepository,
     private val mirror: MirrorManager,
     private val sync: SyncRepository,
+    private val updateRepo: UpdateRepository,
 ) : ViewModel() {
     val settings: StateFlow<AppSettings> = settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     val customThemes: StateFlow<List<ThemeEntity>> = themeRepo.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -68,11 +71,26 @@ class StartupViewModel @Inject constructor(
     val offerScan: StateFlow<MirrorScan?> = _offerScan.asStateFlow()
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+    private val _update = MutableStateFlow<UpdateInfo?>(null)
+    val update: StateFlow<UpdateInfo?> = _update.asStateFlow()
 
     init {
         viewModelScope.launch { checkLaunchRestore() }
         // Quiet cloud sync at start when signed in with automatic sync enabled (does nothing otherwise).
         viewModelScope.launch { sync.syncSilently() }
+        viewModelScope.launch { checkForUpdate() }
+    }
+
+    /** Checks GitHub for a newer release; shows the notice unless the user already dismissed this exact version. */
+    private suspend fun checkForUpdate() {
+        val info = runCatching { updateRepo.check() }.getOrNull() ?: return
+        if (info.latestTag != settingsRepo.current().updateNoticeDismissedVersion) _update.value = info
+    }
+
+    fun dismissUpdate() {
+        val tag = _update.value?.latestTag ?: return
+        _update.value = null
+        viewModelScope.launch { settingsRepo.setUpdateNoticeDismissedVersion(tag) }
     }
 
     private suspend fun checkLaunchRestore() {
@@ -143,6 +161,34 @@ fun FolderReminderBanner(vm: StartupViewModel) {
             Text("OLChat can no longer write to your backup folder (this happens after reinstalling or if the folder was moved). Your saved files are still there — choose the folder again to reconnect it and restore your data.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             androidx.compose.material3.Button(onClick = { picker.launch(null) }) { Text("Choose folder again") }
+        }
+    }
+}
+
+/** Opens an http(s) link in the browser (used for the release page). */
+fun openRelease(context: Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+/**
+ * Home banner shown when a newer OLChat release exists on GitHub: names the version and links to the release
+ * page. "Not now" hides it for that version; the next release shows it again.
+ */
+@Composable
+fun UpdateBanner(vm: StartupViewModel) {
+    val info by vm.update.collectAsState()
+    val current = info ?: return
+    val context = LocalContext.current
+    CardBox(modifier = Modifier.padding(bottom = 8.dp)) {
+        Text("Update available: OLChat ${current.latestVersion}", style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        Text(
+            "You have ${current.currentVersion}. Download the new APK from its GitHub release page." + if (current.notes.isNotBlank()) " ${current.notes}" else "",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.Button(onClick = { openRelease(context, current.url) }) { Text("View release") }
+            TextButton(onClick = vm::dismissUpdate) { Text("Not now") }
         }
     }
 }

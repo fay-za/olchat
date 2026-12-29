@@ -207,7 +207,8 @@ OLChat/
 - `PromptAndScenarioTest.kt` also has `GroupDirectorTest` — round-robin group turn-taking, `@Name` mentions
   (case-insensitive, unknown mention ignored), history prefixes only in group chats, group prompt section.
 - `SocialTest.kt` — `SocialMapperTest` (group character → private local copy with same id, chat uses group id as chat/sharedGroupId, message mapping for own/friend/character messages, shared-chat ordering by seq then outbox), `SocialApiTest` (MockWebServer routes/payloads for friends, search, group create/invite/accept/decline/cancel, message polling and posting).
-- `SwipeGestureTest.kt` — slop, swipe-left next/regenerate rules, generating guard, swipe-right previous only, drag fade floor, incoming slide-in side.
+- `UpdateCheckTest.kt` — version parsing/normalisation, strict newer-only comparison, release payload → notice (draft/pre-release/older ignored, non-https URL falls back to the release page, first bullet line only), GitHubRelease JSON decode.
+- `SwipeGestureTest.kt` — slop, exit side (old bubble leaves toward the swipe side), swipe-left next/regenerate rules, generating guard, swipe-right previous only, drag fade floor, incoming slide-in side.
 - `ServerSyncTest.kt` — `AvatarUploadTest` (avatar data URL round trip + validation, ~16 KB compression planner, RemoteCharacter card.avatarData decode), `ServerApiTest` (MockWebServer: register + invite code, error envelope mapping, 401 →
   refresh → retry with token rotation, failed refresh clears the session, sync push/pull round trip, logout,
   health/unreachable server, URL validation, discovery queries signed out/in, like/unlike/comment/follow/
@@ -304,8 +305,16 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
     `ui/screens/chat/SwipeBubbleState.kt`.
   - **Server redeploy needed for 0.12.0**: copy the updated `server/` code, run `npm run migrate` (applies
     `002_social.sql`), restart `olchat-api`.
+- [x] 0.12.1: swipe exit direction fix (the old bubble now leaves to the side the user swiped: `SwipeGesture.exitOffset`
+  = direction * width * 1.15, incoming from the opposite side) and in-app update notice: `domain/update/UpdateChecker.kt`
+  (pure version parsing/comparison: "v0.12.1" > "0.12.0", missing parts = 0, drafts/pre-releases ignored, first
+  non-heading note line) + `data/update/UpdateRepository.kt` (GET `https://api.github.com/repos/fay-za/olchat/releases/latest`
+  with OkHttp on IO; any failure = no notice). `StartupViewModel` checks on start and shows `UpdateBanner` on Home
+  (View release → release page, Not now → dismissed tag stored in `AppSettings.updateNoticeDismissedVersion`, a newer
+  release shows again); Settings → General → Updates has `UpdateCheckRow` (manual check, "You're on the latest version"
+  or link button).
 - [x] M11 polish/final docs: README, SETUP (server deployment, speech-to-text/voice calls, troubleshooting),
-  NOTES, version `0.12.0` (versionCode 15), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
+  NOTES, version `0.12.1` (versionCode 16), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
   integration test skipped here).
 
 ## Known limitations / not verified here
@@ -373,7 +382,7 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   the same group/characters by id. The server `002_social.sql` migration and new routes are covered by the in-memory
   server tests, not executed against MySQL here.
 - Error banner on the character profile is reused for publish notices (shown in error colour).
-- Version: `versionCode 15`, `versionName "0.12.0"` adds friends (mutual), shared group chats with friend invitations, animated swipe-to-next-answer, hidden own published copies in Discover, Chat opening the latest chat, and the 0.11.x fixes.
+- Version: `versionCode 16`, `versionName "0.12.1"` fixes the swipe exit direction of 0.12.0, adds the in-app update notice, and adds friends (mutual), shared group chats with friend invitations, animated swipe-to-next-answer, hidden own published copies in Discover, Chat opening the latest chat, and the 0.11.x fixes.
 
 ## Notes for the next session
 
