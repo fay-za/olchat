@@ -69,6 +69,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -166,6 +167,7 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
     val theme = LocalOlTheme.current
     val appearance = LocalAppearance.current
     val scope = rememberCoroutineScope()
+    val swipe = rememberSwipeBubbleState()
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
 
@@ -336,23 +338,41 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
                             val isLatestCharacter = !isUser && m.id == lastCharacterId && m.role == MessageRole.CHARACTER
                             val isRevealing = reveal?.messageId == m.id
                             val isSpeaking = playback.messageId == m.id && playback.phase != PlaybackPhase.IDLE
-                            Column(Modifier.fillMaxWidth()) {
+                            if (isLatestCharacter) {
+                                // Detects the moment the new alternate / regenerated reply replaces the text and slides it in.
+                                LaunchedEffect(m.id, m.selectedText, generation.isGenerating) { swipe.onContentMaybeChanged(m.id, m.selectedText, generation.isGenerating) }
+                            }
+                            Column(
+                                Modifier.fillMaxWidth().then(
+                                    if (isLatestCharacter) Modifier.graphicsLayer {
+                                        translationX = if (swipe.animId == m.id) swipe.offsetPx else 0f
+                                        alpha = if (swipe.animId == m.id) swipe.alpha else 1f
+                                    } else Modifier,
+                                ),
+                            ) {
                                 MessageBubble(
                                     message = m, speakerName = name, speakerAvatar = if (isUser) persona?.avatarPath else ch?.avatarPath, isUser = isUser,
                                     theme = theme, appearance = appearance, showAsterisks = settings.showAsterisks, showQuotes = settings.showQuotes,
                                     newLinePerSegment = settings.startSegmentsOnNewLine, revealWords = if (isRevealing) vm.revealWords else null,
                                     onLongPress = { actionMessage = m; sheet = ChatSheet.ACTIONS }, onSkipReveal = { vm.skipReveal() },
                                     modifier = if (isLatestCharacter) {
-                                        // swipe left past the last alternate regenerates; swipe right goes to the previous alternate
+                                        // Swipe left: next alternate (or generate a new one); swipe right: previous alternate.
+                                        // The bubble follows the finger, then slides out while the new message slides in.
                                         Modifier.pointerInput(m.id, m.selectedAlternateIndex, m.alternates.size, generation.isGenerating) {
-                                            var total = 0f
                                             detectHorizontalDragGestures(
-                                                onDragStart = { total = 0f },
-                                                onHorizontalDrag = { _, dragAmount -> total += dragAmount },
+                                                onDragStart = { swipe.onDragStart(m.id) },
+                                                onHorizontalDrag = { change, dragAmount -> change.consume(); swipe.onDrag(m.id, dragAmount) },
                                                 onDragEnd = {
-                                                    if (abs(total) > 90f) { if (total < 0) vm.nextAlternate(m) else vm.prevAlternate(m) }
-                                                    total = 0f
+                                                    scope.launch {
+                                                        swipe.onDragEnd(
+                                                            id = m.id, textNow = m.selectedText, generating = generation.isGenerating,
+                                                            hasNext = m.selectedAlternateIndex + 1 <= m.alternates.lastIndex,
+                                                            hasPrev = m.selectedAlternateIndex > 0,
+                                                            onNext = { vm.nextAlternate(m) }, onPrev = { vm.prevAlternate(m) },
+                                                        )
+                                                    }
                                                 },
+                                                onDragCancel = { swipe.onDragCancel() },
                                             )
                                         }
                                     } else Modifier,
