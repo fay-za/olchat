@@ -4,8 +4,8 @@ OLChat is a free Android app for chatting with AI characters. There are no subsc
 paywalls. Cloud providers (OpenAI, Anthropic, ElevenLabs) bill you directly for what you use; Ollama on your
 own computer and Android's built-in text-to-speech are free.
 
-This guide covers milestones 1–7 (local app, providers, chat, characters, themes, wallpapers, folder backup,
-scenarios, text-to-speech). Server setup (section 5) and voice calls (section 6) arrive with later updates.
+This guide covers the full app: providers, chat, characters, themes, wallpapers, folder backup, scenarios,
+text-to-speech, group chats, discovery, the optional self-hosted server (section 5) and voice calls (section 6).
 
 ---
 
@@ -155,21 +155,104 @@ Tap **Details** on an error to see the raw provider message.
 
 ---
 
-## 5. Server deployment
+## 5. Server deployment (optional)
 
-The self-hosted character server (`/server`, Node.js + Fastify + MySQL) is built in the **accounts & sync
-update**. Nothing on your Ubuntu server needs to change for milestones 1–7: the app is fully local and never
-contacts `spacegd.online` yet. When the server is delivered, this section will contain the copy/pull,
-`.env`, migration, systemd, Apache proxy (`a2enconf`), verification (`ss -tlnp`), update, log, rollback and
-backup/restore commands.
+The server is optional: OLChat works fully offline without an account. With a server you get cloud sync
+between your devices and the community directory (Discover, likes, comments, follows, publishing). It is a
+Node.js + Fastify API in front of MySQL; it never talks to any AI provider and stores no API keys.
+
+**Requirements on the server (Ubuntu/Debian):** Node.js 20+, MySQL 8 (or MariaDB 10.5+), Apache with
+`proxy proxy_http headers ssl` enabled, and a domain with a TLS certificate (the app requires `https://` for
+public servers).
+
+1. **Copy the server folder** to the machine (for example `/opt/olchat/server`) and install dependencies:
+
+   ```bash
+   cd /opt/olchat/server
+   npm ci --omit=dev
+   ```
+
+2. **Create the database and a dedicated user** (run as MySQL root; pick a real password):
+
+   ```sql
+   CREATE DATABASE olchat CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE USER 'olchat'@'localhost' IDENTIFIED BY 'change-me';
+   GRANT ALL PRIVILEGES ON olchat.* TO 'olchat'@'localhost';
+   FLUSH PRIVILEGES;
+   ```
+
+3. **Create the environment file** `/etc/olchat/olchat-api.env` (owned by the service user, mode 600) from
+   `server/.env.example`. At minimum set `MYSQL_*`, both JWT secrets (`openssl rand -hex 48`),
+   `OLCHAT_BASE_PATH=/olchat-api`, `REGISTRATION_ENABLED` / `REGISTRATION_INVITE_CODE` and
+   `FIRST_USER_ADMIN` (default `false`). Keep `OLCHAT_HOST=127.0.0.1` so Node is reachable only through Apache.
+
+4. **Run the migrations** (idempotent; records a checksum per file in `schema_migrations`):
+
+   ```bash
+   set -a; . /etc/olchat/olchat-api.env; set +a
+   npm run migrate
+   ```
+
+   Re-run after every update; it applies only new files in `src/migrations/`.
+
+5. **Install the service and proxy**:
+
+   ```bash
+   cp deploy/olchat-api.service /etc/systemd/system/
+   systemctl daemon-reload && systemctl enable --now olchat-api
+   cp deploy/apache-olchat-api.conf /etc/apache2/conf-available/olchat-api.conf   # adjust if your paths differ
+   a2enconf olchat-api && apache2ctl configtest && systemctl reload apache2
+   ```
+
+   The Apache snippet proxies `/olchat-api` to `http://127.0.0.1:8787/olchat-api` **without stripping the
+   prefix** (the prefix is part of every API route). If your site uses rewrite rules, make sure they don't
+   touch `/olchat-api`.
+
+6. **Verify**:
+
+   ```bash
+   ss -tlnp | grep 8787                                          # Node listens on 127.0.0.1 only
+   curl -s https://YOUR-DOMAIN/olchat-api/health                 # {"status":"ok",...}
+   systemctl status olchat-api
+   journalctl -u olchat-api -f                                   # logs
+   ```
+
+   Interactive API documentation is served at `https://YOUR-DOMAIN/olchat-api/docs`.
+
+7. **First account and admin**: register in the app (Settings → Account → Create account). To make an account
+   an administrator, run `UPDATE users SET is_admin = 1 WHERE username = 'yourname';` in MySQL — admins can
+   disable users and remove public characters/comments through the admin API (there is no admin web UI).
+
+8. **Updating** the server: replace the folder contents (keep `.env`), run `npm ci --omit=dev`, `npm run migrate`,
+   then `systemctl restart olchat-api`. **Rollback**: deploy the previous folder version and restart; migrations
+   are additive, so old data keeps working. **Backups**: `mysqldump --single-transaction olchat > olchat-$(date +%F).sql`
+   on a schedule; no user files live on disk.
+
+9. **Point the app at it**: Settings → Server and sync → Server address
+   `https://YOUR-DOMAIN/olchat-api` → Save → Test connection → Account → sign in. The default server is
+   `https://spacegd.online/olchat-api`.
+
+**What syncs:** characters, personas, scenarios, chats, messages, pinned memories and scenario progress, for
+your own account only (last write wins by edit time; deletions propagate). **Never uploaded:** provider API
+keys, TTS keys, server tokens (Keystore only), themes, app settings and your folder-backup path.
 
 ---
 
-## 6. Speech-to-text service (voice calls)
+## 6. Voice calls and speech-to-text
 
-Voice calls with speech-to-text arrive in the **memory & group features update** (milestone 9). Until then the
-app only needs the normal microphone-free permissions: `INTERNET` only. Text-to-speech needs no extra
-permission. When voice calls arrive, `RECORD_AUDIO` will be requested only while a call is active.
+Chats have a phone button in the top bar that starts a hands-free **voice call**: the newest character message
+is read aloud with the configured TTS voice (per-character voices apply), then the phone listens for one
+sentence, sends it as your message, speaks the reply, and listens again. Mic mute/unmute and a "Type instead"
+field are always available.
+
+- The app requests the `RECORD_AUDIO` permission only when you start a call (and asks again if you tap the mic
+  while it is off). It uses Android's own speech recognition service (`SpeechRecognizer`), which on many
+  phones is provided by Google and may need a network connection; if no recognizer is available or you are
+  offline, the call screen switches to typing while still reading replies aloud.
+- Text-to-speech still needs a working engine: set one up in Settings → Voice. With "Android built-in" no
+  extra permission is needed; ElevenLabs/OpenAI TTS use your own key.
+- Audio is handled by the system: music/podcasts pause while the character speaks and the mic takes over.
+- No call audio is recorded or stored; only the recognized text becomes a normal chat message.
 
 ---
 
@@ -194,3 +277,11 @@ permission. When voice calls arrive, `RECORD_AUDIO` will be requested only while
 | `Failed to find Build Tools revision 34.0.0` | Make sure you build from this project's own Gradle files (`buildToolsVersion = "35.0.0"` is pinned) and that build-tools 35.0.0 is installed in the SDK Manager. |
 | App works but chats did not survive uninstalling | That is Android's default. Choose a persistent folder in Settings → Data and storage **before** uninstalling, then use **Restore from folder** (or accept the offer on first launch) after reinstalling. |
 | "No AI provider is set up yet" | Add one in Settings → Providers. Chats and characters work offline; only generating a reply needs a provider. |
+| Sync says "Sign in first" or "Your session expired" | Sign in again under Settings → Account. Passwords must be at least 8 characters with a letter and a number. |
+| "Can't reach the server" in Account / Server settings | Check the address in Settings → Server and sync: it must include the `/olchat-api` prefix and use `https://` for public servers (plain `http://` is only accepted on your local network). Tap **Test connection**. |
+| Sync reports conflicts or refused items | Both sides changed the same item; the newest edit wins and the other version is re-synced. Items "refused" usually belong to another account or a deleted chat — nothing is lost locally. |
+| Registration says an invite code is required | That server has `REGISTRATION_INVITE_CODE` set; ask the server owner for the code, or leave it empty if you run the server. |
+| Can't like/comment/follow/publish | Those need an account: Settings → Account → sign in. Browsing Discover works without an account. |
+| Group chat answers from the wrong character | Write `@Name` (the character's name) in your message to pick who answers next; otherwise the characters take turns in order. |
+| Voice call does not hear me | Check that microphone permission is allowed (tap the mic button to be asked again), that no other app is using the mic, and that an Android speech-recognition service is enabled under Settings → System → Languages & input → On-device/voice input. You can always type in the call screen. |
+| Published character has no picture | Public character avatars are not uploaded to the server yet; the directory shows an initials avatar. |

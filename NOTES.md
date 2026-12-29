@@ -11,8 +11,8 @@ workarounds, dependency versions and design decisions for this repository.
 - Single Gradle module `:app` (Kotlin, Jetpack Compose + Material 3, MVVM + StateFlow, Hilt, Room, DataStore,
   OkHttp, kotlinx.serialization, Coil, Navigation Compose).
 - Repo: `/home/fayza/Documents/OLChat`, git branch `olchat-s` (branched from an initial empty commit on `main`).
-- Backend stack (confirmed by user, built in milestone 8): Node.js + Fastify + mysql2 + bcryptjs + JWT, `node:test`.
-- Default character server: `https://spacegd.online` (used from milestone 8).
+- Backend (`/server`, milestone 8): Node.js + Fastify + mysql2 + bcryptjs + JWT (`jsonwebtoken`), `node:test`. Self-hosted REST API in front of MySQL (or an in-memory repo for dev/tests).
+- Default character server: `https://spacegd.online/olchat-api` (configurable in Settings → Server and sync).
 
 ## Toolchain on this machine (installed user-locally, no sudo)
 
@@ -72,7 +72,8 @@ Gradle flags/workarounds:
 
 ```
 OLChat/
-  NOTES.md, SETUP.md, README?         docs (SETUP.md is the end-user guide)
+  NOTES.md, SETUP.md, README.md       docs (SETUP.md is the end-user guide)
+  server/                             Node.js + Fastify API (src/, migrations/, test/, deploy/, README.md)
   settings.gradle.kts, build.gradle.kts, gradle.properties, gradlew, gradle/wrapper/
   app/src/main/AndroidManifest.xml
   app/src/main/res/xml/               network_security_config.xml, backup_rules.xml, data_extraction_rules.xml, file_paths.xml
@@ -203,6 +204,18 @@ OLChat/
   delete only-chats / everything), `ChatEngineTest` (streamed deltas → Done, prompt section order reaching the
   provider, error → Failed/ProviderException, format rule disabled per character).
 
+- `PromptAndScenarioTest.kt` also has `GroupDirectorTest` — round-robin group turn-taking, `@Name` mentions
+  (case-insensitive, unknown mention ignored), history prefixes only in group chats, group prompt section.
+- `ServerSyncTest.kt` — `ServerApiTest` (MockWebServer: register + invite code, error envelope mapping, 401 →
+  refresh → retry with token rotation, failed refresh clears the session, sync push/pull round trip, logout,
+  health/unreachable server, URL validation, discovery queries signed out/in, like/unlike/comment/follow/
+  publish/unpublish requests, signed-out community actions rejected), `SyncMapperTest` (Room entity ↔ server row
+  round trips incl. card._olchat local-only fields and `serverId`, last-write-wins decision table).
+- Server: `server/test/api.test.js` (node:test + Fastify inject + in-memory repo: auth/refresh reuse detection,
+  registration controls, characters, discovery/filters/feed, comments/likes/follows, admin, owned-data CRUD,
+  sync push/pull LWW/conflicts/tombstones/ownership, migrations idempotency + checksum, error handling + rate
+  limit) and `server/test/integration.test.js` (real MySQL, skipped unless `MYSQL_TEST_*` is set).
+
 UI tests (Compose) live in `app/src/androidTest/java/com/olchat/app/UiTests.kt` (message bubble rendering,
 long-press, reveal skip, generation panel presets/hidden controls). They compile
 (`./gradlew compileDebugAndroidTestKotlin`) but were **not run** — no emulator/device here. Run with
@@ -210,7 +223,7 @@ long-press, reveal skip, generation panel presets/hidden controls). They compile
 
 Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
 
-## Milestone status (milestones 1–7 complete on branch `olchat-s`)
+## Milestone status (milestones 1–11 complete on branch `olchat-s`)
 
 - [x] M1 setup & providers: Gradle project, NOTES/.gitignore, Hilt + Navigation skeleton, Keystore secret store,
   ChatProvider + Ollama/OpenAI/Anthropic/OpenAI-compatible (streaming, Stop, model lists, error mapping),
@@ -237,12 +250,29 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
 - [x] M7 text-to-speech: `RemoteTtsProvider` + ElevenLabs + OpenAI TTS + Android built-in engine, voice per
   character with preview, audio cache with size limit + clear, chunked synthesis/playback, auto-speak when the
   reveal starts, dialogue-only by default with "Also read actions", audio-focus pause/resume/stop, tests.
-- [ ] M8 backend/accounts/sync — not started (waiting for user confirmation to continue; stack confirmed:
-  Node.js + Fastify + mysql2 + bcryptjs + JWT + node:test).
-- [ ] M9 memory & group features: rolling summaries + context meter are already functional in the chat
-  (70%/55% budget, meter sheet); group-chat UI and voice calls are not built yet (model fields for group
-  chats and voice-call hooks exist).
-- [ ] M10 discovery, [ ] M11 polish/final docs.
+- [x] M8 backend/accounts/sync: `server/` (Fastify + MySQL/memory repos, migrations, rotating refresh tokens
+  hashed server-side, characters/discovery/community/owned-data/sync/admin routes, OpenAPI docs, systemd +
+  Apache deploy files, node:test suite). App: `ServerApi` (tokens only in `KeystoreSecretStore`, 401 → refresh →
+  retry serialised to protect single-use refresh tokens), `SyncMapper` + `SyncRepository` (push rows changed
+  since last sync, pull since last sync, Room-side LWW merge by `updatedAt`, tombstones propagate), Settings →
+  Account (sign in / create account / invite code / sync now / email / change password / delete account / sign
+  out) and Settings → Server and sync (server URL, test connection, auto-sync toggle, last sync). Auto-sync on
+  app start (StartupViewModel) and after replies (ChatViewModel), never for API keys/themes/settings.
+- [x] M9 group chats + voice calls: Create → Group chat selects 2+ characters (+ optional title/persona); the
+  speaker is chosen by `@Name` mention or round-robin (`GroupDirector`), empty Send lets the last speaker
+  continue, group history sent as `Name: message` with a GROUP CHAT prompt block, per-speaker typing bubble.
+  Voice calls: phone icon in the chat top bar opens a full-screen call overlay (RECORD_AUDIO requested only in
+  the call): newest character message is read aloud over TTS (voice per character, Instant replies bypassed),
+  `SpeechRecognizer` listens for one utterance, sends it, speaks the reply, repeats; mic mute/unmute and a
+  typed fallback are always available. Rolling summaries + context meter were already in place.
+- [x] M10 discovery/community: Discover screen (search, sort New/Trending/Featured/For you, category chips,
+  paging) reachable from Home; public character page (full text, like, comments add/delete, follow creator,
+  creator profile + their characters, "Chat with" imports a private local copy linked by `serverId` and opens a
+  chat, "Add to library" only imports); publish/unpublish/update-public-copy from the local character profile
+  when signed in. Room v2 migration adds `characters.serverId`.
+- [x] M11 polish/final docs: README, SETUP (server deployment, speech-to-text/voice calls, troubleshooting),
+  NOTES, version `0.11.0` (versionCode 11), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
+  integration test skipped here).
 
 ## Known limitations / not verified here
 
@@ -262,13 +292,33 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   chats, characters, themes) is exported/imported through the folder mirror. A separate "import transcript"
   UI is not implemented.
 - Chat export/share never includes hidden scenario instructions or API keys (system prompt is not exported).
-- Version: `versionCode 7`, `versionName "0.7.0"` reflects milestones 1–7.
+- **New in M8–M10 and NOT exercised on a device/emulator here**: Account & Server settings, sign-in/register
+  against a real server, sync between two devices, Room migration v1→v2 (only compile/unit tested), Discover
+  flows, publishing, group chat creation/turn-taking UI, voice call overlay (SpeechRecognizer + TTS loop,
+  runtime RECORD_AUDIO prompt, audio focus with speech recognition). The server API itself is covered by
+  `server/test/api.test.js` against the in-memory repo; MySQL was not available here, so `mysql.js` and the
+  migrations were only reviewed, not executed (run `npm run test:integration` with `MYSQL_TEST_*` + verify
+  `npm run migrate` on a staging database before relying on it).
+- Server sync rows: `chatSummaries`/`appearance`/`likes` are supported by the server, but the Android client
+  keeps rolling summaries on `ChatEntity` (synced as part of the chat row), doesn't sync appearance settings
+  or likes (local favorites travel in `card._olchat`). Public character avatars are not uploaded (remote cards
+  show a generated initials avatar).
+- Voice calls: uses Android's default `SpeechRecognizer` (on many devices this is a Google/network service; if
+  unavailable or offline the call overlay falls back to typing). TTS still uses the app's configured voice
+  provider; call mode waits for playback to finish (up to 5 minutes) before listening again.
+- Group chats: speaker choice is deterministic (mention or rotation) — no AI "director" call. Regenerating or
+  continuing keeps the same speaker; rewinds/branches work as in one-on-one chats.
+- Error banner on the character profile is reused for publish notices (shown in error colour).
+- Version: `versionCode 11`, `versionName "0.11.0"` reflects milestones 1–11.
 
-## Notes for the next session (milestone 8+)
+## Notes for the next session
 
 - `RestoreOffer.MERGE_OR_REPLACE` is offered from Settings → Data and storage and when choosing a folder that
   already has data (a launch auto-prompt only fires when the DB is empty, to avoid nagging every start).
-- Server/Account settings entries should be added to `SettingsScreen` and `Routes` when M8 lands.
+- `ServerPrefs` (DataStore-backed in `AppModule`) is the only non-secret server setting `ServerApi` reads;
+  unit tests inject a fake.
+- `SyncPushRequest` rows must be pushed in server `TYPE_ORDER` (chars/personas/scenarios/chats before
+  messages/pinned/states); `SyncRepository` builds them from Room lists filtered by `updatedAt > lastSyncAt`.
 - `ProviderConfigRepository.resolveFor` is the single place implementing chat > character > global priority.
 - `ChatRepository.storeReply` is the single place that turns raw model output into stored messages and
   reconciles scenario state; reuse it for group chats / voice calls (voice calls ignore Instant replies).

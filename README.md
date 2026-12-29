@@ -12,6 +12,12 @@ cooldowns or waiting rooms.
 - Themes (built-in + Material You + custom editor), four customizable text styles, wallpapers.
 - Text-to-speech: Android built-in (free/offline), ElevenLabs or OpenAI TTS, with an on-device audio cache.
 - Persistent folder backup through the Storage Access Framework that survives uninstalling the app.
+- Optional free account on your own OLChat server (`server/`): cloud sync of your characters and chats between
+  devices (newest edit wins), plus publishing characters to a public directory.
+- Discovery: browse and search public characters (new, trending, featured, recommended, categories), like,
+  comment, follow creators, and chat with any character as a private local copy.
+- Group chats: several characters in one conversation; they take turns or answer `@Name` mentions.
+- Hands-free voice calls: replies are read aloud, the mic listens, and you can type instead at any time.
 
 See [SETUP.md](SETUP.md) for step-by-step build, Ollama, cloud provider and troubleshooting instructions.
 Developer notes (commands, toolchain, architecture decisions, test inventory) are in [NOTES.md](NOTES.md).
@@ -24,5 +30,6 @@ Quick build (JDK 17 + Android SDK required):
 ./gradlew lintDebug
 ```
 
-Status: milestones 1–7 of the plan are implemented on branch `olchat-s`. The self-hosted server, accounts &
-sync (milestone 8), discovery, group chats and voice calls follow in later milestones.
+Status: milestones 1–11 are implemented on branch `olchat-s` (version 0.11.0). The self-hosted server lives
+in [server/](server/README.md) (Node.js + Fastify + MySQL). OLChat is free: no paywalls, subscriptions, message
+limits, cooldowns or waiting rooms anywhere in the app or server.
