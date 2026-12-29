@@ -13,14 +13,19 @@ import com.olchat.app.domain.model.ProviderType
 import com.olchat.app.domain.model.ScenarioOrder
 import com.olchat.app.domain.model.ThemeConfig
 import com.olchat.app.domain.model.WallpaperConfig
+import kotlinx.serialization.Serializable
 
+@Serializable
 enum class MessageRole { USER, CHARACTER, SYSTEM_NOTE }
+@Serializable
 enum class CharacterVisibility { PRIVATE, UNLISTED, PUBLIC }
+@Serializable
 enum class CharacterSourceType { LOCAL, SERVER, IMPORTED }
 
 val PRONOUN_OPTIONS = listOf("she/her", "he/him", "they/them", "none")
 
 @Entity(tableName = "characters", indices = [Index("updatedAt"), Index("name")])
+@Serializable
 data class CharacterEntity(
     @PrimaryKey val id: String,
     val name: String,
@@ -58,6 +63,7 @@ data class CharacterEntity(
 )
 
 @Entity(tableName = "personas", indices = [Index("updatedAt")])
+@Serializable
 data class PersonaEntity(
     @PrimaryKey val id: String,
     val name: String,
@@ -70,6 +76,7 @@ data class PersonaEntity(
 )
 
 @Entity(tableName = "chats", indices = [Index("updatedAt")])
+@Serializable
 data class ChatEntity(
     @PrimaryKey val id: String,
     /** One id for a normal chat, several for a group chat. */
@@ -94,6 +101,7 @@ data class ChatEntity(
     indices = [Index("chatId"), Index(value = ["chatId", "sortIndex"])],
     foreignKeys = [ForeignKey(entity = ChatEntity::class, parentColumns = ["id"], childColumns = ["chatId"], onDelete = ForeignKey.CASCADE)],
 )
+@Serializable
 data class MessageEntity(
     @PrimaryKey val id: String,
     val chatId: String,
@@ -119,6 +127,7 @@ data class MessageEntity(
     indices = [Index("chatId")],
     foreignKeys = [ForeignKey(entity = ChatEntity::class, parentColumns = ["id"], childColumns = ["chatId"], onDelete = ForeignKey.CASCADE)],
 )
+@Serializable
 data class PinnedMemoryEntity(
     @PrimaryKey val id: String,
     val chatId: String,
@@ -130,6 +139,7 @@ data class PinnedMemoryEntity(
 )
 
 @Entity(tableName = "scenarios", indices = [Index("updatedAt")])
+@Serializable
 data class ScenarioEntity(
     @PrimaryKey val id: String,
     val title: String,
@@ -147,6 +157,7 @@ data class ScenarioEntity(
     indices = [Index(value = ["chatId"], unique = true)],
     foreignKeys = [ForeignKey(entity = ChatEntity::class, parentColumns = ["id"], childColumns = ["chatId"], onDelete = ForeignKey.CASCADE)],
 )
+@Serializable
 data class ChatScenarioStateEntity(
     @PrimaryKey val id: String,
     val chatId: String,
@@ -160,6 +171,7 @@ data class ChatScenarioStateEntity(
 )
 
 @Entity(tableName = "provider_configs", indices = [Index("updatedAt")])
+@Serializable
 data class ProviderConfigEntity(
     @PrimaryKey val id: String,
     val type: ProviderType,
@@ -175,6 +187,7 @@ data class ProviderConfigEntity(
 )
 
 @Entity(tableName = "themes", indices = [Index("updatedAt")])
+@Serializable
 data class ThemeEntity(
     @PrimaryKey val id: String,
     val name: String,

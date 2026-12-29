@@ -23,6 +23,7 @@ import javax.inject.Singleton
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "olchat_settings")
 
 /** All app settings with safe defaults (section 11.7). Missing keys fall back to defaults; unknown keys are ignored. */
+@kotlinx.serialization.Serializable
 data class AppSettings(
     val instantReplies: Boolean = true,
     val startSegmentsOnNewLine: Boolean = false,

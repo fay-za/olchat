@@ -28,6 +28,7 @@ class ChatRepository @Inject constructor(private val db: AppDatabase, private va
     fun observeChats(): Flow<List<ChatEntity>> = db.chats().observeAll()
     fun observeChat(id: String): Flow<ChatEntity?> = db.chats().observe(id)
     fun observeMessages(chatId: String): Flow<List<MessageEntity>> = db.messages().observeByChat(chatId)
+    fun observeLastMessage(chatId: String): Flow<MessageEntity?> = db.messages().observeLastMessage(chatId)
     fun observePinned(chatId: String): Flow<List<PinnedMemoryEntity>> = db.pinnedMemories().observeByChat(chatId)
     fun observeScenarioState(chatId: String): Flow<ChatScenarioStateEntity?> = db.chatScenarioStates().observeByChat(chatId)
     fun newId(): String = UUID.randomUUID().toString()

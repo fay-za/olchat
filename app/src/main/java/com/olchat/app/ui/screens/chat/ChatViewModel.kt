@@ -1,0 +1,537 @@
+package com.olchat.app.ui.screens.chat
+
+import android.content.Context
+import android.os.SystemClock
+import android.net.Uri
+import android.provider.Settings
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.olchat.app.data.db.ChatEntity
+import com.olchat.app.data.db.ChatScenarioStateEntity
+import com.olchat.app.data.db.MessageEntity
+import com.olchat.app.data.db.MessageRole
+import com.olchat.app.data.db.PersonaEntity
+import com.olchat.app.data.db.PinnedMemoryEntity
+import com.olchat.app.data.db.ScenarioEntity
+import com.olchat.app.data.db.CharacterEntity
+import com.olchat.app.data.mirror.MirrorManager
+import com.olchat.app.data.providers.OLChatJson
+import com.olchat.app.data.repository.ChatRepository
+import com.olchat.app.data.repository.CharacterRepository
+import com.olchat.app.data.repository.PersonaRepository
+import com.olchat.app.data.repository.PreparedGeneration
+import com.olchat.app.data.repository.ProviderConfigRepository
+import com.olchat.app.data.repository.ReplyGenerator
+import com.olchat.app.data.repository.RewindResult
+import com.olchat.app.data.repository.ScenarioRepository
+import com.olchat.app.data.settings.AppSettings
+import com.olchat.app.data.settings.SettingsRepository
+import com.olchat.app.data.storage.FileStore
+import com.olchat.app.data.tts.TtsPlayback
+import com.olchat.app.data.tts.TtsManager
+import com.olchat.app.domain.chat.ChatEngine
+import com.olchat.app.domain.chat.EngineEvent
+import com.olchat.app.domain.format.RevealController
+import com.olchat.app.domain.format.RevealUi
+import com.olchat.app.domain.model.GenerationOverrides
+import com.olchat.app.domain.model.MilestoneProgress
+import com.olchat.app.domain.model.MilestoneStatus
+import com.olchat.app.domain.model.ReplyLength
+import com.olchat.app.domain.model.ResponseStyle
+import com.olchat.app.domain.model.WallpaperConfig
+import com.olchat.app.domain.model.WallpaperType
+import com.olchat.app.domain.prompt.BudgetMessage
+import com.olchat.app.domain.prompt.ContextBudget
+import com.olchat.app.domain.prompt.PromptBuilder
+import com.olchat.app.domain.prompt.PromptCharacter
+import com.olchat.app.domain.prompt.PromptInput
+import com.olchat.app.domain.prompt.PromptPersona
+import com.olchat.app.domain.prompt.TokenEstimator
+import com.olchat.app.domain.provider.ProviderError
+import com.olchat.app.domain.provider.ProviderErrorKind
+import com.olchat.app.domain.provider.ProviderException
+import com.olchat.app.domain.scenario.ScenarioDirector
+import com.olchat.app.domain.scenario.ScenarioStateMachine
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import javax.inject.Inject
+import kotlin.math.min
+
+data class GenerationUi(
+    val isGenerating: Boolean = false,
+    /** Live text shown only while Instant replies is off; null while buffering with Instant replies on. */
+    val streamingText: String? = null,
+    val error: ProviderError? = null,
+)
+
+data class ContextInfo(
+    val usedTokens: Int,
+    val limit: Int,
+    val threshold: Int,
+    val systemTokens: Int,
+    val historyTokens: Int,
+    val replyReserve: Int,
+    val messageCount: Int,
+    val summarizedCount: Int,
+    val willSummarize: Int,
+    val providerLabel: String,
+    val model: String,
+    val nearLimit: Boolean,
+) {
+    val fraction: Float get() = if (limit <= 0) 0f else (usedTokens.toFloat() / limit).coerceIn(0f, 1f)
+}
+
+@HiltViewModel
+class ChatViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
+    @ApplicationContext private val appContext: Context,
+    private val chatRepo: ChatRepository,
+    private val characterRepo: CharacterRepository,
+    private val personaRepo: PersonaRepository,
+    private val scenarioRepo: ScenarioRepository,
+    private val providerRepo: ProviderConfigRepository,
+    private val settingsRepo: SettingsRepository,
+    private val generator: ReplyGenerator,
+    private val providerConfigsRepo: ProviderConfigRepository,
+    private val tts: TtsManager,
+    private val mirror: MirrorManager,
+    private val files: FileStore,
+) : ViewModel() {
+
+    val chatId: String = checkNotNull(savedStateHandle.get<String>("chatId"))
+    private val draftKey = "draft"
+
+    val draft: StateFlow<String> = savedStateHandle.getStateFlow(draftKey, "")
+    fun onDraftChange(value: String) { savedStateHandle[draftKey] = value }
+
+    val settings: StateFlow<AppSettings> = settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    val chat: StateFlow<ChatEntity?> = chatRepo.observeChat(chatId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val messages: StateFlow<List<MessageEntity>> = chatRepo.observeMessages(chatId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val pinned: StateFlow<List<PinnedMemoryEntity>> = chatRepo.observePinned(chatId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val scenarioState: StateFlow<ChatScenarioStateEntity?> = chatRepo.observeScenarioState(chatId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val personas: StateFlow<List<PersonaEntity>> = personaRepo.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val providerConfigs: StateFlow<List<com.olchat.app.data.db.ProviderConfigEntity>> = providerConfigsRepo.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val allScenarios: StateFlow<List<ScenarioEntity>> = scenarioRepo.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val scenario: StateFlow<ScenarioEntity?> = chat.flatMapLatest { c -> c?.scenarioId?.let { scenarioRepo.observe(it) } ?: flowOf(null) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val characters: StateFlow<List<CharacterEntity>> = chat.flatMapLatest { c ->
+        val ids = c?.characterIds.orEmpty()
+        if (ids.isEmpty()) flowOf(emptyList()) else combine(ids.map { characterRepo.observe(it) }) { arr -> arr.filterNotNull() }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    @Suppress("UNCHECKED_CAST")
+    val allCharacters: StateFlow<List<CharacterEntity>> = characterRepo.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _generation = MutableStateFlow(GenerationUi())
+    val generationState: StateFlow<GenerationUi> = _generation.asStateFlow()
+
+    private val _reveal = MutableStateFlow<RevealUi?>(null)
+    val reveal: StateFlow<RevealUi?> = _reveal.asStateFlow()
+    private val _revealWords = MutableStateFlow(0)
+    val revealWords: StateFlow<Int> = _revealWords.asStateFlow()
+
+    private val _info = MutableStateFlow<String?>(null)
+    val info: StateFlow<String?> = _info.asStateFlow()
+    fun clearInfo() { _info.value = null }
+
+    private val _contextInfo = MutableStateFlow<ContextInfo?>(null)
+    val contextInfo: StateFlow<ContextInfo?> = _contextInfo.asStateFlow()
+
+    val playback: StateFlow<TtsPlayback> = tts.playback
+
+    private var generationJob: kotlinx.coroutines.Job? = null
+    private val accumulated = StringBuilder()
+    private var stopRequested = false
+    private var pendingPrepared: PreparedGeneration? = null
+    private var replyFinished = false
+    private var revealJob: kotlinx.coroutines.Job? = null
+    private var revealController: RevealController? = null
+
+    // ----- generation -----
+
+    fun send() {
+        val text = draft.value.trim()
+        if (text.isEmpty() || _generation.value.isGenerating) return
+        savedStateHandle[draftKey] = ""
+        viewModelScope.launch {
+            chatRepo.addMessage(chatId, MessageRole.USER, text)
+            launchGeneration(regenerateId = null)
+        }
+    }
+
+    fun regenerate(messageId: String) {
+        if (!_generation.value.isGenerating) launchGeneration(regenerateId = messageId)
+    }
+
+    /** Stop: cancels the provider call cleanly and keeps whatever partial text has arrived. */
+    fun stop() {
+        if (!_generation.value.isGenerating) return
+        stopRequested = true
+        generationJob?.cancel()
+    }
+
+    private fun launchGeneration(regenerateId: String?) {
+        if (_generation.value.isGenerating) return
+        stopRequested = false
+        replyFinished = false
+        pendingPrepared = null
+        generationJob = viewModelScope.launch {
+            val appSettings = settings.value
+            val instant = appSettings.instantReplies
+            accumulated.setLength(0)
+            _generation.value = GenerationUi(isGenerating = true, streamingText = if (instant) null else "")
+            try {
+                val prepared = withContext(Dispatchers.Default) { generator.prepare(chatId, regenerateId, appSettings) }
+                pendingPrepared = prepared
+                ChatEngine.generate(prepared.input).collect { event ->
+                    when (event) {
+                        is EngineEvent.Token -> {
+                            accumulated.append(event.text)
+                            if (!instant) _generation.value = _generation.value.copy(streamingText = accumulated.toString())
+                        }
+                        is EngineEvent.Done -> finishOnce(accumulated.toString(), partial = false, error = null, prepared = prepared, appSettings = settings.value)
+                        is EngineEvent.Failed -> finishOnce(accumulated.toString(), partial = true, error = event.error, prepared = prepared, appSettings = settings.value)
+                    }
+                }
+            } catch (e: CancellationException) {
+                val prepared = pendingPrepared
+                if (stopRequested) {
+                    withContext(NonCancellable) {
+                        if (prepared != null && accumulated.isNotBlank()) {
+                            finishOnce(accumulated.toString(), partial = true, error = null, prepared = prepared, appSettings = settings.value)
+                        } else {
+                            _generation.value = GenerationUi(isGenerating = false, streamingText = null)
+                        }
+                    }
+                } else {
+                    _generation.value = GenerationUi(isGenerating = false, streamingText = null)
+                }
+                throw e
+            } catch (e: ProviderException) {
+                finishOnce(accumulated.toString(), partial = accumulated.isNotBlank(), error = e.error, prepared = pendingPrepared, appSettings = settings.value)
+            } catch (e: Exception) {
+                val error = ProviderError(ProviderErrorKind.UNKNOWN, "Something went wrong while preparing the reply", details = "${e.javaClass.simpleName}: ${e.message}")
+                finishOnce(accumulated.toString(), partial = accumulated.isNotBlank(), error = error, prepared = pendingPrepared, appSettings = settings.value)
+            }
+        }
+    }
+
+    private suspend fun finishOnce(raw: String, partial: Boolean, error: ProviderError?, prepared: PreparedGeneration?, appSettings: AppSettings) {
+        if (replyFinished) return
+        replyFinished = true
+        if (prepared == null || raw.isBlank()) {
+            _generation.value = GenerationUi(isGenerating = false, streamingText = null, error = error)
+            return
+        }
+        // The full raw text is saved BEFORE any reveal starts.
+        val stored = chatRepo.storeReply(chatId, raw, partial, prepared.speaker.id, prepared.appendToMessageId)
+        _generation.value = GenerationUi(isGenerating = false, streamingText = null, error = error)
+        stored.completedMilestoneId?.let { id -> announceMilestone(prepared, id) }
+        if (error == null && !partial) viewModelScope.launch { runJudge(prepared, appSettings) }
+        if (appSettings.instantReplies) startReveal(stored.message, appSettings)
+        else if (appSettings.autoSpeak) speakMessage(stored.message, appSettings)
+        mirror.requestBackup()
+    }
+
+    private suspend fun announceMilestone(prepared: PreparedGeneration, milestoneId: String) {
+        val scenarioId = prepared.chat.scenarioId ?: chat.value?.scenarioId
+        val sc = scenarioId?.let { scenarioRepo.get(it) }
+        _info.value = "Milestone completed: ${sc?.milestones?.firstOrNull { it.id == milestoneId }?.title ?: "story beat"}"
+    }
+
+    private suspend fun runJudge(prepared: PreparedGeneration, appSettings: AppSettings) {
+        if (!prepared.scenarioAttached) return
+        val outcome = runCatching { generator.runJudgeIfDue(chatId, appSettings) }.getOrNull() ?: return
+        outcome.completedMilestoneId?.let { announceMilestone(prepared, it) }
+        if (outcome.completedMilestoneId != null) mirror.requestBackup()
+    }
+
+    // ----- instant replies reveal (purely visual) -----
+
+    private fun animationsEnabled(): Boolean = runCatching {
+        Settings.Global.getFloat(appContext.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }.getOrDefault(true)
+
+    private fun startReveal(message: MessageEntity, appSettings: AppSettings) {
+        revealJob?.cancel()
+        val raw = message.selectedText
+        val started = SystemClock.elapsedRealtime()
+        val controller = RevealController(raw, startMs = started)
+        if (controller.totalWords == 0 || !animationsEnabled()) {
+            _reveal.value = null
+            if (appSettings.autoSpeak) speakMessage(message, appSettings)
+            return
+        }
+        revealController = controller
+        _revealWords.value = 1
+        _reveal.value = RevealUi(message.id, raw, started)
+        if (appSettings.autoSpeak) speakMessage(message, appSettings) // starts when the reveal starts
+        revealJob = viewModelScope.launch {
+            while (isActive) {
+                delay(40)
+                val c = revealController ?: break
+                val now = SystemClock.elapsedRealtime()
+                _revealWords.value = c.revealedWords(now)
+                if (c.isComplete(now)) break
+            }
+            finishReveal()
+        }
+    }
+
+    private fun finishReveal() {
+        revealJob = null
+        revealController = null
+        _reveal.value = null
+    }
+
+    /** Tapping the message being revealed skips the animation. */
+    fun skipReveal() {
+        if (_reveal.value == null) return
+        revealJob?.cancel()
+        revealJob = null
+        revealController = null
+        _reveal.value = null
+    }
+
+    fun clearError() { _generation.value = _generation.value.copy(error = null) }
+
+    // ----- message operations -----
+
+    fun editMessage(messageId: String, text: String) {
+        viewModelScope.launch { chatRepo.updateMessageText(messageId, text); mirror.requestBackup() }
+    }
+
+    fun deleteMessage(messageId: String) {
+        viewModelScope.launch { chatRepo.deleteMessage(messageId); mirror.requestBackup() }
+    }
+
+    fun selectAlternate(messageId: String, index: Int) {
+        viewModelScope.launch { chatRepo.selectAlternate(messageId, index); mirror.requestBackup() }
+    }
+
+    fun nextAlternate(message: MessageEntity) {
+        val next = message.selectedAlternateIndex + 1
+        if (next <= message.alternates.lastIndex) selectAlternate(message.id, next) else regenerate(message.id)
+    }
+
+    fun prevAlternate(message: MessageEntity) {
+        if (message.selectedAlternateIndex > 0) selectAlternate(message.id, message.selectedAlternateIndex - 1)
+    }
+
+    suspend fun rewindTo(messageId: String): RewindResult? {
+        val result = chatRepo.rewindTo(chatId, messageId)
+        if (result != null && result.removed.isNotEmpty()) mirror.requestBackup()
+        return result
+    }
+
+    fun undoRewind(result: RewindResult) {
+        viewModelScope.launch { chatRepo.undoRewind(result); mirror.requestBackup() }
+    }
+
+    suspend fun branchFrom(messageId: String): String? {
+        val created = chatRepo.branchFrom(chatId, messageId)
+        if (created != null) mirror.requestBackup()
+        return created?.id
+    }
+
+    fun pinMessage(message: MessageEntity) {
+        viewModelScope.launch { chatRepo.pinText(chatId, message.selectedText, message.id); mirror.requestBackup() }
+    }
+
+    fun pinFact(text: String) {
+        viewModelScope.launch { chatRepo.pinText(chatId, text); mirror.requestBackup() }
+    }
+
+    fun unpin(id: String) {
+        viewModelScope.launch { chatRepo.unpin(id); mirror.requestBackup() }
+    }
+
+    // ----- chat settings -----
+
+    fun rename(title: String) {
+        viewModelScope.launch { chatRepo.renameChat(chatId, title) }
+    }
+
+    fun deleteChat(onDone: () -> Unit) {
+        viewModelScope.launch { chatRepo.deleteChat(chatId); mirror.requestBackup(); onDone() }
+    }
+
+    fun updateChat(transform: (ChatEntity) -> ChatEntity) {
+        viewModelScope.launch { chatRepo.updateChat(chatId, transform); mirror.requestBackup() }
+    }
+
+    fun setPersona(personaId: String?) = updateChat { it.copy(personaId = personaId) }
+
+    fun setScenario(scenarioId: String?) {
+        viewModelScope.launch { scenarioRepo.attach(chatId, scenarioId); mirror.requestBackup() }
+    }
+
+    fun completeMilestone(id: String) {
+        viewModelScope.launch { scenarioRepo.manualComplete(chatId, id); mirror.requestBackup() }
+    }
+
+    fun skipMilestone(id: String) {
+        viewModelScope.launch { scenarioRepo.manualSkip(chatId, id); mirror.requestBackup() }
+    }
+
+    fun resetScenario() {
+        viewModelScope.launch { scenarioRepo.reset(chatId); mirror.requestBackup() }
+    }
+
+    /** In-chat quick sheet: only response style and reply length are overridden for this chat. */
+    fun applyQuickSettings(style: ResponseStyle?, length: ReplyLength?) {
+        updateChat { chat ->
+            val base = chat.generationOverrides ?: GenerationOverrides.EMPTY
+            chat.copy(
+                generationOverrides = base.copy(
+                    style = style ?: base.style,
+                    temperature = if (style != null && style != ResponseStyle.CUSTOM) style.temperature else base.temperature,
+                    topP = if (style != null && style != ResponseStyle.CUSTOM) style.topP else base.topP,
+                    length = length ?: base.length,
+                    maxTokens = if (length != null) length.maxTokens else base.maxTokens,
+                ),
+            )
+        }
+    }
+
+    fun clearGenerationOverrides() = updateChat { it.copy(generationOverrides = null) }
+
+    /** Per-chat wallpaper override: copies the picked image into app storage (Photo Picker, no permission). */
+    fun importChatWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            val path = files.importImageFromUri(uri, FileStore.Kind.WALLPAPER) ?: return@launch
+            updateChat { c -> c.copy(wallpaperOverride = (c.wallpaperOverride ?: WallpaperConfig()).copy(type = WallpaperType.IMAGE, imagePath = path)) }
+        }
+    }
+
+    fun deleteChatWallpaperImage(path: String?) {
+        files.deleteFile(path)
+    }
+
+    suspend fun resolvedForCurrent() = runCatching { providerRepo.resolveFor(chat.value, characters.value.firstOrNull(), settings.value) }.getOrNull()
+
+    // ----- speech -----
+
+    fun speakMessage(message: MessageEntity, appSettings: AppSettings = settings.value) {
+        if (message.role == MessageRole.USER) {
+            tts.toggle(message.id, message.selectedText, null, null, appSettings)
+        } else {
+            val ch = characters.value.firstOrNull { it.id == message.characterId } ?: characters.value.firstOrNull()
+            tts.toggle(message.id, message.selectedText, ch?.voiceId, ch?.ttsProvider, appSettings)
+        }
+    }
+
+    fun stopSpeaking() = tts.stop()
+
+    // ----- context meter -----
+
+    fun refreshContextInfo() {
+        viewModelScope.launch {
+            val c = chat.value ?: return@launch
+            val speaker = characters.value.firstOrNull() ?: return@launch
+            val app = settings.value
+            val resolved = runCatching { providerRepo.resolveFor(c, speaker, app) }.getOrNull()
+            val msgs = messages.value.filter { it.role != MessageRole.SYSTEM_NOTE }
+            val anchorSort = msgs.firstOrNull { it.id == c.summarizedUpToMessageId }?.sortIndex ?: -1L
+            val pending = msgs.filter { it.sortIndex > anchorSort }
+            val state = scenarioState.value
+            val sc = c.scenarioId?.let { scenarioRepo.get(it) }
+            val instruction = if (state != null && sc != null) ScenarioDirector.instruction(sc.milestones, state.progress, speaker.name) else null
+            val persona = personas.value.firstOrNull { it.id == c.personaId } ?: personas.value.firstOrNull { it.isDefault } ?: personas.value.firstOrNull()
+            val system = PromptBuilder.systemPrompt(
+                PromptInput(
+                    character = PromptCharacter(speaker.name, speaker.description, speaker.personality, speaker.scenarioText, speaker.exampleDialogue, speaker.pronouns, speaker.formatRuleEnabled),
+                    otherParticipants = characters.value.drop(1).map { PromptCharacter(it.name, it.description, it.personality, it.scenarioText, it.exampleDialogue, it.pronouns, it.formatRuleEnabled) },
+                    persona = persona?.let { PromptPersona(it.name, it.description) }, pinnedMemories = pinned.value.map { it.text }, summary = c.summaryText,
+                    globalFormatRuleEnabled = app.formatRuleEnabled, scenarioInstruction = instruction,
+                ),
+            )
+            val systemTokens = TokenEstimator.estimate(system)
+            val limit = resolved?.contextLength ?: 8192
+            val reserve = (resolved?.settings?.maxTokens ?: 300).coerceAtMost(limit / 4).coerceAtLeast(64)
+            val budget = pending.map { BudgetMessage(it.id, TokenEstimator.estimate(it.selectedText) + 4) }
+            val plan = ContextBudget.plan(systemTokens, budget, reserve, limit)
+            _contextInfo.value = ContextInfo(
+                usedTokens = systemTokens + budget.sumOf { it.tokens } + reserve, limit = limit, threshold = plan.threshold,
+                systemTokens = systemTokens, historyTokens = budget.sumOf { it.tokens }, replyReserve = reserve,
+                messageCount = msgs.size, summarizedCount = msgs.size - pending.size, willSummarize = plan.summarizeCount,
+                providerLabel = resolved?.let { "${it.config.displayName} · ${it.model}" } ?: "No provider configured", model = resolved?.model ?: "",
+                nearLimit = runtimeNearLimit(systemTokens, budget.sumOf { it.tokens }, reserve, plan, limit),
+            )
+        }
+    }
+
+    private fun runtimeNearLimit(system: Int, history: Int, reserve: Int, plan: com.olchat.app.domain.prompt.ContextPlan, limit: Int): Boolean {
+        // "near the limit": current prompt already sits over the 70% summarization threshold, or even after summarizing it stays above 85%.
+        val current = system + history + reserve
+        return current > plan.threshold || plan.nearLimit || current > (limit * ContextBudget.WARNING_FRACTION).toInt()
+    }
+
+    // ----- export (never includes scenario instructions, hidden markers or API keys) -----
+
+    fun exportTranscriptText(): String {
+        val c = chat.value ?: return ""
+        val chars = characters.value
+        val title = c.title.ifBlank { chars.joinToString(" & ") { it.name }.ifBlank { "Chat" } }
+        val sb = StringBuilder("OLChat transcript — $title\n")
+        messages.value.forEach { m ->
+            if (m.role == MessageRole.SYSTEM_NOTE) return@forEach
+            val who = if (m.role == MessageRole.USER) "You" else chars.firstOrNull { it.id == m.characterId }?.name ?: chars.firstOrNull()?.name ?: "Character"
+            sb.append('\n').append(who).append(": ").append(m.selectedText).append('\n')
+        }
+        return sb.toString()
+    }
+
+    fun exportTranscriptJson(): String {
+        val c = chat.value ?: return "{}"
+        val chars = characters.value
+        val json = buildJsonObject {
+            put("format", "olchat-transcript")
+            put("version", 1)
+            put("title", c.title)
+            putJsonArray("characters") { chars.forEach { ch -> add(ch.name) } }
+            putJsonArray("messages") {
+                messages.value.filter { it.role != MessageRole.SYSTEM_NOTE }.forEachIndexed { index, m ->
+                    addJsonObject {
+                        put("index", index)
+                        put("role", if (m.role == MessageRole.USER) "user" else "character")
+                        put("characterName", if (m.role == MessageRole.USER) null else chars.firstOrNull { it.id == m.characterId }?.name ?: chars.firstOrNull()?.name)
+                        put("text", m.selectedText)
+                        put("createdAt", m.createdAt)
+                        put("alternates", m.alternates.size)
+                    }
+                }
+            }
+            putJsonArray("pinnedMemories") { pinned.value.forEach { add(it.text) } }
+        }
+        return OLChatJson.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), json)
+    }
+
+    /** Alternates summary for the swipe arrows under the newest character reply. */
+    fun latestCharacterMessageId(list: List<MessageEntity>): String? = list.lastOrNull { it.role == MessageRole.CHARACTER }?.id
+}

@@ -156,6 +156,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 ORDER BY sortIndex ASC")
     suspend fun getActiveByChat(chatId: String): List<MessageEntity>
 
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 ORDER BY sortIndex DESC LIMIT 1")
+    fun observeLastMessage(chatId: String): Flow<MessageEntity?>
+
     @Query("SELECT * FROM messages")
     suspend fun getAll(): List<MessageEntity>
 
