@@ -30,7 +30,6 @@ import com.olchat.app.ui.screens.character.CharacterProfileScreen
 import com.olchat.app.ui.screens.chat.ChatScreen
 import com.olchat.app.ui.screens.discover.CreatorScreen
 import com.olchat.app.ui.screens.discover.DiscoverCharacterScreen
-import com.olchat.app.ui.screens.discover.DiscoverScreen
 import com.olchat.app.ui.screens.group.GroupChatScreen
 import com.olchat.app.ui.screens.home.ChatsScreen
 import com.olchat.app.ui.screens.home.CreateScreen
@@ -66,7 +65,6 @@ object Routes {
     fun scenarioEdit(id: String? = null) = "scenarioEdit?scenarioId=${id ?: "new"}"
     const val IMPORT_CARD = "importCard"
     const val GROUP_NEW = "groupNew"
-    const val DISCOVER = "discover"
     const val DISCOVER_CHARACTER = "discover/{characterId}"
     fun discoverCharacter(id: String) = "discover/$id"
     const val CREATOR = "creator/{userId}"
@@ -136,7 +134,9 @@ fun OLChatNavHost(nav: NavHostController, modifier: Modifier = Modifier, homeBan
                     onOpenChat = { nav.navigate(Routes.chat(it)) },
                     onCreateCharacter = { nav.navigate(Routes.characterEdit()) },
                     banner = homeBanner,
-                    onOpenDiscover = { nav.navigate(Routes.DISCOVER) },
+                    onOpenDiscoverCharacter = { nav.navigate(Routes.discoverCharacter(it)) },
+                    onOpenCreator = { nav.navigate(Routes.creator(it)) },
+                    onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
                 )
             }
         }
@@ -190,9 +190,6 @@ fun OLChatNavHost(nav: NavHostController, modifier: Modifier = Modifier, homeBan
             Routes.SCENARIO_EDIT,
             arguments = listOf(navArgument("scenarioId") { type = NavType.StringType; nullable = true; defaultValue = "new" }),
         ) { ScenarioEditorScreen(onBack = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
-        composable(Routes.DISCOVER) {
-            DiscoverScreen(onBack = { nav.popBackStack() }, onOpenCharacter = { nav.navigate(Routes.discoverCharacter(it)) }, onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) })
-        }
         composable(Routes.DISCOVER_CHARACTER, arguments = listOf(navArgument("characterId") { type = NavType.StringType })) {
             DiscoverCharacterScreen(
                 onBack = { nav.popBackStack() }, onOpenCreator = { nav.navigate(Routes.creator(it)) },

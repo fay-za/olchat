@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -19,9 +20,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -29,13 +33,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,11 +60,13 @@ import com.olchat.app.data.db.MessageRole
 import com.olchat.app.data.mirror.MirrorManager
 import com.olchat.app.data.repository.CharacterRepository
 import com.olchat.app.data.repository.ChatRepository
+import com.olchat.app.data.repository.PersonaRepository
 import com.olchat.app.ui.components.Avatar
 import com.olchat.app.ui.components.CardBox
 import com.olchat.app.ui.components.ConfirmDialog
 import com.olchat.app.ui.components.EmptyState
 import com.olchat.app.ui.components.Pill
+import com.olchat.app.ui.screens.discover.DiscoverTabContent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -71,117 +81,182 @@ import java.util.Date
 import javax.inject.Inject
 
 @HiltViewModel
-class HomeViewModel @Inject constructor(characters: CharacterRepository, chats: ChatRepository) : ViewModel() {
+class HomeViewModel @Inject constructor(
+    characters: CharacterRepository,
+    private val chatRepo: ChatRepository,
+    private val personaRepo: PersonaRepository,
+    private val mirror: MirrorManager,
+) : ViewModel() {
     val characters: StateFlow<List<CharacterEntity>> = characters.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val chats: StateFlow<List<ChatEntity>> = chats.observeChats().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val chats: StateFlow<List<ChatEntity>> = chatRepo.observeChats().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Starts a fresh one-on-one chat with [character] using the preferred persona and returns its id. */
+    fun newChat(character: CharacterEntity, onCreated: (String) -> Unit) {
+        viewModelScope.launch {
+            val persona = personaRepo.preferred()
+            val chat = chatRepo.createChat(listOf(character.id), persona?.id, null, title = "")
+            mirror.requestBackup()
+            onCreated(chat.id)
+        }
+    }
+}
+
+private data class CharacterChats(val character: CharacterEntity, val chats: List<ChatEntity>)
+
+/**
+ * Home with three tabs (Discover is the default page):
+ * - Characters: every character in your library; the chats you had with each character are listed under them.
+ * - Favorites: characters you hearted on their profile.
+ * - Discover: public characters from the connected OLChat server.
+ */
+@Composable
+fun HomeScreen(
+    onOpenCharacter: (String) -> Unit, onOpenChat: (String) -> Unit, onCreateCharacter: () -> Unit,
+    banner: (@Composable () -> Unit)? = null,
+    onOpenDiscoverCharacter: (String) -> Unit = onOpenCharacter,
+    onOpenCreator: (String) -> Unit = {},
+    onOpenAccount: () -> Unit = {},
+    vm: HomeViewModel = hiltViewModel(),
+) {
+    val characters by vm.characters.collectAsState()
+    val chats by vm.chats.collectAsState()
+    // Tab order: Characters (0), Favorites (1), Discover (2, default page).
+    var tab by rememberSaveable { mutableIntStateOf(2) }
+    Column(Modifier.fillMaxSize()) {
+        if (banner != null) Box(Modifier.padding(horizontal = 16.dp)) { banner() }
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Text("OLChat", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Free character chat — no limits, no subscriptions.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 8.dp)) {
+            listOf("Characters", "Favorites", "Discover").forEachIndexed { i, title ->
+                Tab(
+                    selected = tab == i, onClick = { tab = i },
+                    text = { Text(title, fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Normal) },
+                )
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (tab) {
+                0 -> CharactersTab(characters, chats, onOpenCharacter, onOpenChat, onCreateCharacter) { c, onCreated -> vm.newChat(c, onCreated) }
+                1 -> FavoritesTab(characters.filter { it.isFavorite }, onOpenCharacter, onOpenChat) { c, onCreated -> vm.newChat(c, onCreated) }
+                else -> DiscoverTabContent(onOpenCharacter = onOpenDiscoverCharacter, onOpenAccount = onOpenAccount, modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
 }
 
 @Composable
-fun HomeScreen(onOpenCharacter: (String) -> Unit, onOpenChat: (String) -> Unit, onCreateCharacter: () -> Unit, banner: (@Composable () -> Unit)? = null, onOpenDiscover: () -> Unit = {}, vm: HomeViewModel = hiltViewModel()) {
-    val characters by vm.characters.collectAsState()
-    val chats by vm.chats.collectAsState()
+private fun CharactersTab(
+    characters: List<CharacterEntity>, chats: List<ChatEntity>,
+    onOpenCharacter: (String) -> Unit, onOpenChat: (String) -> Unit, onCreateCharacter: () -> Unit,
+    onNewChat: (CharacterEntity, (String) -> Unit) -> Unit,
+) {
     var query by remember { mutableStateOf("") }
-    val results = remember(characters, query) {
+    val rows = remember(characters, chats, query) {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) emptyList() else characters.filter { c ->
-            c.name.lowercase().contains(q) || c.tagline.lowercase().contains(q) || c.description.lowercase().contains(q) || c.tags.any { it.lowercase().contains(q) } || c.category.lowercase().contains(q)
-        }
-    }
-    val byId = remember(characters) { characters.associateBy { it.id } }
-
-    LazyColumn(contentPadding = PaddingValues(16.dp), modifier = Modifier.fillMaxSize()) {
-        if (banner != null) item(key = "banner") { banner() }
-        item {
-            Text("OLChat", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Free character chat — no limits, no subscriptions.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(24.dp),
-                placeholder = { Text("Search your characters") }, leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+        characters.map { c -> CharacterChats(c, chats.filter { c.id in it.characterIds }) }
+            .filter { row ->
+                q.isEmpty() || row.character.name.lowercase().contains(q) || row.character.tagline.lowercase().contains(q) ||
+                    row.character.tags.any { it.lowercase().contains(q) } || row.character.category.lowercase().contains(q) ||
+                    row.chats.any { it.title.lowercase().contains(q) }
+            }
+            // Characters with chats first (most recent chat on top), then the rest by name.
+            .sortedWith(
+                compareByDescending<CharacterChats> { it.chats.isNotEmpty() }
+                    .thenByDescending { it.chats.firstOrNull()?.updatedAt ?: Long.MIN_VALUE }
+                    .thenBy { it.character.name.lowercase() },
             )
-            Spacer(Modifier.height(4.dp))
-            CardBox(modifier = Modifier.padding(vertical = 4.dp), onClick = onOpenDiscover) {
-                Text("Discover characters", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("Browse public characters shared on the OLChat server — like, comment, follow creators and chat with any of them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp)) {
+        if (characters.isEmpty()) {
+            item {
+                EmptyState(
+                    "No characters yet",
+                    "Create a character or import a card — or find one in Discover. Characters you create or chat with show up here, with their chats listed under them.",
+                )
             }
-        }
-        if (query.isNotBlank()) {
-            item { Text("${results.size} result(s) for “${query.trim()}”", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp)) }
-            if (results.isEmpty()) item { EmptyState("Nothing found", "No characters match your search. Try a name, tag or category — or create a new character.") }
-            items(results, key = { "search-${it.id}" }) { c ->
-                CardBox(modifier = Modifier.padding(vertical = 4.dp), onClick = { onOpenCharacter(c.id) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(c.avatarPath, c.name, 52.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(c.tagline.ifBlank { c.description }.take(120), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
+            item { Button(onClick = onCreateCharacter, modifier = Modifier.fillMaxWidth()) { Text("Create a character") } }
             return@LazyColumn
         }
         item {
-            CharacterRow(
-                title = "Recent", subtitle = if (chats.isEmpty()) "Chats you start show up here." else null, characters = emptyList(), chats = chats.take(12), byId = byId,
-                onOpenCharacter = onOpenCharacter, onOpenChat = onOpenChat,
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(24.dp),
+                placeholder = { Text("Search your characters and chats") }, leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             )
-        }
-        item {
-            val favs = characters.filter { it.isFavorite }
-            CharacterRow(title = "Favorites", subtitle = if (favs.isEmpty()) "Tap the heart on a character profile to add it here." else null, characters = favs, onOpenCharacter = onOpenCharacter, onOpenChat = onOpenChat)
-        }
-        item {
-            CharacterRow(
-                title = "My characters", subtitle = if (characters.isEmpty()) "No characters yet." else null, characters = characters, onOpenCharacter = onOpenCharacter, onOpenChat = onOpenChat,
-                footer = { TextButton(onClick = onCreateCharacter) { Text("Create a character") } },
-            )
-        }
-        item {
-            CardBox(modifier = Modifier.padding(top = 12.dp)) {
-                Text("Discovery", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text("Featured, trending and new characters from the OLChat community appear here once you connect the character server (Settings → Server, available in the accounts & sync update). Local characters and chats always work offline.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun CharacterRow(
-    title: String, subtitle: String? = null, characters: List<CharacterEntity>, chats: List<ChatEntity> = emptyList(), byId: Map<String, CharacterEntity> = emptyMap(),
-    onOpenCharacter: (String) -> Unit, onOpenChat: (String) -> Unit, footer: (@Composable () -> Unit)? = null,
-) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (chats.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(chats, key = { "chat-${it.id}" }) { chat ->
-                    val ch = chat.characterIds.firstOrNull()?.let { byId[it] }
-                    CharacterCard(name = chat.title.ifBlank { ch?.name ?: "Chat" }, tagline = "Continue chatting", avatarPath = ch?.avatarPath, onClick = { onOpenChat(chat.id) })
-                }
-            }
-        }
-        if (characters.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(characters, key = { "char-${it.id}" }) { c ->
-                    CharacterCard(name = c.name, tagline = c.tagline, avatarPath = c.avatarPath, onClick = { onOpenCharacter(c.id) })
-                }
-            }
-        }
-        footer?.invoke()
-    }
-}
-
-@Composable
-fun CharacterCard(name: String, tagline: String, avatarPath: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    CardBox(modifier = modifier.width(132.dp), onClick = onClick) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(avatarPath, name, 72.dp)
             Spacer(Modifier.height(8.dp))
-            Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(tagline.ifBlank { " " }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, minLines = 2)
+        }
+        if (rows.isEmpty()) item { EmptyState("Nothing found", "No characters or chats match “${query.trim()}”.") }
+        items(rows, key = { it.character.id }) { row ->
+            val c = row.character
+            CardBox(Modifier.padding(vertical = 4.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpenCharacter(c.id) }.padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(c.avatarPath, c.name, 48.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            c.tagline.ifBlank { if (row.chats.isEmpty()) "No chats yet" else "${row.chats.size} chat(s)" },
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                row.chats.forEach { chat ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpenChat(chat.id) }.padding(start = 60.dp, top = 8.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(chat.title.ifBlank { c.name }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(chat.updatedAt)),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().clickable { onNewChat(c) { onOpenChat(it) } }.padding(start = 60.dp, top = 8.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("New chat", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoritesTab(
+    favorites: List<CharacterEntity>, onOpenCharacter: (String) -> Unit, onOpenChat: (String) -> Unit,
+    onNewChat: (CharacterEntity, (String) -> Unit) -> Unit,
+) {
+    if (favorites.isEmpty()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+            item { EmptyState("No favorites yet", "Tap the heart on a character profile to add it here.") }
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp)) {
+        items(favorites, key = { it.id }) { c ->
+            CardBox(Modifier.padding(vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth().clickable { onOpenCharacter(c.id) }, verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(c.avatarPath, c.name, 48.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(c.tagline.ifBlank { "Favorite character" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(onClick = { onNewChat(c) { onOpenChat(it) } }) { Text("New chat") }
+                }
+            }
         }
     }
 }

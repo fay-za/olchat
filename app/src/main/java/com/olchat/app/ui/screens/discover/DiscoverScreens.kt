@@ -127,11 +127,12 @@ class DiscoverViewModel @Inject constructor(private val api: ServerApi) : ViewMo
     }
 }
 
+/** Discover feed content, embedded as the default tab of the Home screen. */
 @Composable
-fun DiscoverScreen(onBack: () -> Unit, onOpenCharacter: (String) -> Unit, onOpenAccount: () -> Unit, vm: DiscoverViewModel = hiltViewModel()) {
+fun DiscoverTabContent(onOpenCharacter: (String) -> Unit, onOpenAccount: () -> Unit, modifier: Modifier = Modifier, vm: DiscoverViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsState()
-    Scaffold(topBar = { BackTopBar("Discover", onBack) }) { padding ->
-        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp), modifier = Modifier.fillMaxSize().padding(padding)) {
+    run {
+        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp), modifier = modifier.fillMaxSize()) {
             if (!ui.signedIn) item {
                 HelpLine("Browsing works without an account. Sign in under Settings → Account to like, comment, follow creators or publish your own characters.")
                 TextButton(onClick = onOpenAccount) { Text("Open Account settings") }
