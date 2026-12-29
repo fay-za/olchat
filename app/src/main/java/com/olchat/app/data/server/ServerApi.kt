@@ -232,6 +232,28 @@ class ServerApi @Inject constructor(
 
     suspend fun deleteRemoteCharacter(serverId: String) { requireSignIn(); authed { base, token -> Request.Builder().url("$base/characters/${enc(serverId)}").header("Authorization", "Bearer $token").delete().build() } }
 
+    /**
+     * Publishes a character. When the previously published copy no longer exists on the server (404 — e.g. it was
+     * removed elsewhere or a half-finished unpublish left only a tombstone), a fresh public copy is created instead.
+     */
+    suspend fun publishCharacterRecovering(serverId: String?, row: RemoteCharacter): RemoteCharacter {
+        if (serverId == null) return publishCharacter(null, row)
+        return try {
+            publishCharacter(serverId, row)
+        } catch (e: ServerException) {
+            if (e.status == 404) publishCharacter(null, row) else throw e
+        }
+    }
+
+    /** Removes the public copy; a copy that is already gone (404) counts as removed so the local state can be cleared. */
+    suspend fun deleteRemoteCharacterIfExists(serverId: String) {
+        try {
+            deleteRemoteCharacter(serverId)
+        } catch (e: ServerException) {
+            if (e.status != 404) throw e
+        }
+    }
+
     // ---------- friends (mutual) ----------
 
     suspend fun friends(): FriendsResponse = decodeOrThrow(publicGet("/friends"))

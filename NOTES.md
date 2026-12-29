@@ -314,7 +314,7 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   release shows again); Settings → General → Updates has `UpdateCheckRow` (manual check, "You're on the latest version"
   or link button).
 - [x] M11 polish/final docs: README, SETUP (server deployment, speech-to-text/voice calls, troubleshooting),
-  NOTES, version `0.12.1` (versionCode 16), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
+  NOTES, version `0.12.2` (versionCode 17), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
   integration test skipped here).
 
 ## Known limitations / not verified here
@@ -335,6 +335,10 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   chats, characters, themes) is exported/imported through the folder mirror. A separate "import transcript"
   UI is not implemented.
 - Chat export/share never includes hidden scenario instructions or API keys (system prompt is not exported).
+- **Publish recovery (0.12.2)**: if the published copy vanished on the server (404 — e.g. an earlier half-finished
+  unpublish), "Update public copy" transparently creates a fresh public copy via POST and stores the new server id
+  (`ServerApi.publishCharacterRecovering`); "Unpublish" treats an already-gone copy (404) as removed and clears the
+  local `serverId` (`deleteRemoteCharacterIfExists`). Other errors still surface normally.
 - **Published characters and their author**: discovery hides a character from its owner (server filters own rows from
   `/characters`, `/feed` and `/similar` for a signed-in viewer; the client also drops `creatorId == me`), and
   `/users/:id/characters` returns nothing to the author themself, so the public copy never shows on the author's
@@ -382,7 +386,7 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   the same group/characters by id. The server `002_social.sql` migration and new routes are covered by the in-memory
   server tests, not executed against MySQL here.
 - Error banner on the character profile is reused for publish notices (shown in error colour).
-- Version: `versionCode 16`, `versionName "0.12.1"` fixes the swipe exit direction of 0.12.0, adds the in-app update notice, and adds friends (mutual), shared group chats with friend invitations, animated swipe-to-next-answer, hidden own published copies in Discover, Chat opening the latest chat, and the 0.11.x fixes.
+- Version: `versionCode 17`, `versionName "0.12.2"` adds publish recovery after a vanished public copy on top of 0.12.1 (swipe direction fix, in-app update notice, friends (mutual), shared group chats with friend invitations, animated swipe-to-next-answer, hidden own published copies in Discover, Chat opening the latest chat, and the 0.11.x fixes.
 
 ## Notes for the next session
 

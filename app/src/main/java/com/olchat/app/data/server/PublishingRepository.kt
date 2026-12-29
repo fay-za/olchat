@@ -28,14 +28,15 @@ class PublishingRepository @Inject constructor(
         var row = SyncMapper.toRemote(character).copy(visibility = "public")
         // Upload the avatar as a JPEG compressed to ~16 KB (data URL); the server keeps it in card.avatarData.
         files.compressAvatarForUpload(character.avatarPath)?.let { row = row.copy(avatarUrl = AvatarData.toDataUrl(it)) }
-        val saved = api.publishCharacter(character.serverId, row)
+        // If the old public copy is gone on the server (404) this transparently creates a new one and stores its id.
+        val saved = api.publishCharacterRecovering(character.serverId, row)
         characters.setServerId(character.id, saved.id)
         return character.copy(serverId = saved.id)
     }
 
-    /** Removes the public copy from the server (the local character is kept) and clears the local link. */
+    /** Removes the public copy from the server (the local character is kept) and clears the local link. Already-gone copies (404) are cleared too. */
     suspend fun unpublish(character: CharacterEntity) {
-        character.serverId?.let { api.deleteRemoteCharacter(it) }
+        character.serverId?.let { api.deleteRemoteCharacterIfExists(it) }
         characters.setServerId(character.id, null)
     }
 

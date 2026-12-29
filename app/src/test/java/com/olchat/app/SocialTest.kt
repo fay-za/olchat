@@ -125,6 +125,34 @@ class SocialApiTest {
         server.takeRequest().let { assertEquals("DELETE", it.method); assertEquals("/olchat-api/friends/u2", it.path) }
     }
 
+    @Test fun republishingRecoversWhenTheOldPublicCopyIsGone() = runBlocking {
+        val row = com.olchat.app.data.server.RemoteCharacter(id = "local", name = "Mira", visibility = "public")
+        // PUT on a vanished public copy -> 404 -> fall back to POST /characters (new public copy)
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":{"code":"not_found","message":"Character not found."}}"""))
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"srv-new","name":"Mira","visibility":"public"}"""))
+        val fresh = api.publishCharacterRecovering("srv-old", row)
+        assertEquals("srv-new", fresh.id)
+        server.takeRequest().let { assertEquals("PUT", it.method); assertEquals("/olchat-api/characters/srv-old", it.path) }
+        server.takeRequest().let { assertEquals("POST", it.method); assertEquals("/olchat-api/characters", it.path) }
+        // other failures are not swallowed
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":{"code":"internal","message":"boom"}}"""))
+        val err = runCatching { api.publishCharacterRecovering("srv-old", row) }.exceptionOrNull() as com.olchat.app.data.server.ServerException
+        assertEquals(500, err.status)
+        server.takeRequest()
+        // no existing id -> plain create
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"srv-1","name":"Mira","visibility":"public"}"""))
+        assertEquals("srv-1", api.publishCharacterRecovering(null, row).id)
+        server.takeRequest().let { assertEquals("POST", it.method) }
+        // removing a copy that is already gone counts as removed
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":{"code":"not_found","message":"Character not found."}}"""))
+        api.deleteRemoteCharacterIfExists("srv-gone")
+        server.takeRequest().let { assertEquals("DELETE", it.method); assertEquals("/olchat-api/characters/srv-gone", it.path) }
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":{"code":"internal","message":"boom"}}"""))
+        assertTrue(runCatching { api.deleteRemoteCharacterIfExists("srv-x") }.exceptionOrNull() is com.olchat.app.data.server.ServerException)
+        server.takeRequest()
+        Unit
+    }
+
     @Test fun sharedGroupEndpointsUseTheExpectedRoutesAndPayloads() = runBlocking {
         val groupJson = """{"id":"11111111-1111-4111-8111-111111111111","name":"Book club","ownerId":"u1","createdAt":1,"updatedAt":2,"members":[{"id":"u1","username":"alice","role":"owner"}],"characters":[{"id":"c1","name":"Mira","pronouns":"she/her"}],"messages":[{"id":"m1","groupId":"11111111-1111-4111-8111-111111111111","senderId":"u1","senderName":"alice","role":"USER","text":"Hi","seq":1,"createdAt":3}]}"""
         server.enqueue(MockResponse().setResponseCode(201).setBody(groupJson))
