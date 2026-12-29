@@ -172,6 +172,11 @@ class ChatViewModel @Inject constructor(
     private var revealJob: kotlinx.coroutines.Job? = null
     private var revealController: RevealController? = null
 
+    private companion object {
+        /** Slightly longer than the 150 ms word fade-in, so the final word fades in fully before the static bubble takes over. */
+        const val FADE_OUT_HANDOVER_MS = 170L
+    }
+
     // ----- generation -----
 
     fun send() {
@@ -299,11 +304,17 @@ class ChatViewModel @Inject constructor(
                 _revealWords.value = c.revealedWords(now)
                 if (c.isComplete(now)) break
             }
-            finishReveal()
+            // Let the last word's fade-in finish before handing over to the static bubble.
+            if (revealController === controller) {
+                delay(FADE_OUT_HANDOVER_MS)
+                finishReveal(controller)
+            }
         }
     }
 
-    private fun finishReveal() {
+    /** Ends the reveal only if [controller] is still the active one (a newer reveal or a skip replaces it). */
+    private fun finishReveal(controller: RevealController) {
+        if (revealController !== controller) return
         revealJob = null
         revealController = null
         _reveal.value = null

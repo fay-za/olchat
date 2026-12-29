@@ -95,6 +95,7 @@ import com.olchat.app.domain.model.WallpaperScale
 import com.olchat.app.domain.model.WallpaperType
 import com.olchat.app.ui.components.Avatar
 import com.olchat.app.ui.components.ErrorBanner
+import com.olchat.app.ui.components.FadeInText
 import com.olchat.app.ui.components.MessageBubble
 import com.olchat.app.ui.components.TypingIndicator
 import com.olchat.app.ui.components.annotatedColor
@@ -182,7 +183,10 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
     val chatTitle = chat?.title?.takeIf { it.isNotBlank() } ?: (characters.joinToString(" & ") { it.name }.ifBlank { "Chat" })
     val lastCharacterId = messages.lastOrNull()?.takeIf { it.role == MessageRole.CHARACTER }?.id
 
-    LaunchedEffect(vm.draft) { if (vm.draft.value.isEmpty() && fieldValue.text.isNotEmpty()) fieldValue = TextFieldValue("") }
+    // Clear the input when the shared draft is emptied (e.g. right after a message is sent).
+    // The key must be the draft VALUE: keying on the StateFlow object itself would run this only once.
+    val draftText by vm.draft.collectAsState()
+    LaunchedEffect(draftText) { if (draftText.isEmpty() && fieldValue.text.isNotEmpty()) fieldValue = TextFieldValue("") }
     LaunchedEffect(info) {
         val text = info ?: return@LaunchedEffect
         snackbar.showSnackbar(text)
@@ -374,15 +378,13 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
                                     if (liveText.isEmpty()) {
                                         TypingIndicator(characterName, speaker?.avatarPath, showAvatar = appearance.showAvatars)
                                     } else {
-                                        val annotated = remember(liveText, theme, appearance, settings) {
-                                            annotateMessage(liveText, false, theme, appearance.fontSizeSp, settings.showAsterisks, settings.showQuotes, settings.startSegmentsOnNewLine)
-                                        }
                                         Row(Modifier.fillMaxWidth().padding(vertical = appearance.messageSpacingDp.dp / 2)) {
                                             if (appearance.showAvatars) Avatar(speaker?.avatarPath, characterName, 34.dp, Modifier.padding(end = 8.dp))
                                             Column(Modifier.weight(1f, fill = false)) {
                                                 Text(characterName, style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, bottom = 3.dp))
                                                 Box(Modifier.clip(RoundedCornerShape(appearance.bubbleCornerRadiusDp.dp)).background(annotatedColor(theme.characterBubble, appearance.bubbleOpacity)).padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                                    Text(annotated, color = Color(theme.textPrimary))
+                                                    // live tokens fade in as they arrive
+                                                    FadeInText(liveText, false, theme, appearance.fontSizeSp, settings.showAsterisks, settings.showQuotes, settings.startSegmentsOnNewLine, revealedWords = null)
                                                 }
                                             }
                                         }
