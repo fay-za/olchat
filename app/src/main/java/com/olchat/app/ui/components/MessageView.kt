@@ -160,8 +160,8 @@ fun FadeInText(
     showQuotes: Boolean,
     newLinePerSegment: Boolean,
     revealedWords: Int?,
-    semanticsText: String? = null,
     modifier: Modifier = Modifier,
+    semanticsText: String? = null,
     fadeMillis: Int = 150,
 ) {
     val context = LocalContext.current
