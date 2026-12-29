@@ -105,7 +105,7 @@ class ProviderConfigRepository @Inject constructor(
         return saved
     }
 
-    suspend fun setApiKey(configId: String, key: String?) {
+    suspend fun setApiKey(configId: String, key: String?) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         if (key.isNullOrBlank()) secretStore.remove(KeystoreSecretStore.providerKey(configId))
         else secretStore.put(KeystoreSecretStore.providerKey(configId), key.trim())
     }

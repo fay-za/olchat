@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -29,31 +30,50 @@ class KeystoreSecretStore @Inject constructor(@ApplicationContext private val co
 
     private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
+    /**
+     * Writes are committed synchronously: a secret must be on disk before the call returns, even if the app is
+     * swiped away or force-stopped right after saving. All Keystore access is serialised, so two concurrent
+     * first-time saves cannot generate competing master keys (which would make earlier values undecryptable).
+     */
     override fun put(key: String, value: String) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        val encoded = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(encrypted, Base64.NO_WRAP)
-        prefs.edit().putString(key, encoded).apply()
+        synchronized(lock) {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+            val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            val encoded = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(encrypted, Base64.NO_WRAP)
+            if (!prefs.edit().putString(key, encoded).commit()) Log.w(TAG, "Could not persist secret '$key'")
+        }
     }
 
-    override fun get(key: String): String? {
+    override fun get(key: String): String? = synchronized(lock) {
         val stored = prefs.getString(key, null) ?: return null
-        return runCatching {
-            val (ivPart, dataPart) = stored.split(":", limit = 2).let { it[0] to it[1] }
+        try {
+            val sep = stored.indexOf(':')
+            if (sep <= 0) return null
+            val iv = Base64.decode(stored.substring(0, sep), Base64.NO_WRAP)
+            val data = Base64.decode(stored.substring(sep + 1), Base64.NO_WRAP)
+            // Never generate a key while reading: if the master key is gone the value cannot be recovered.
+            val master = existingSecretKey() ?: run { Log.w(TAG, "Master key missing; secret '$key' cannot be read"); return null }
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, Base64.decode(ivPart, Base64.NO_WRAP)))
-            String(cipher.doFinal(Base64.decode(dataPart, Base64.NO_WRAP)), Charsets.UTF_8)
-        }.getOrNull()
+            cipher.init(Cipher.DECRYPT_MODE, master, GCMParameterSpec(128, iv))
+            String(cipher.doFinal(data), Charsets.UTF_8)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not decrypt secret '$key'", e)
+            null
+        }
     }
 
     override fun remove(key: String) {
-        prefs.edit().remove(key).apply()
+        synchronized(lock) { prefs.edit().remove(key).commit() }
+    }
+
+    private fun existingSecretKey(): SecretKey? {
+        val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+        return keyStore.getKey(ALIAS, null) as? SecretKey
     }
 
     private fun secretKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (keyStore.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        existingSecretKey()?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -70,6 +90,8 @@ class KeystoreSecretStore @Inject constructor(@ApplicationContext private val co
         private const val KEYSTORE = "AndroidKeyStore"
         private const val ALIAS = "olchat_master_key"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val TAG = "SecretStore"
+        private val lock = Any()
 
         fun providerKey(configId: String) = "provider_key_$configId"
         const val ELEVENLABS_KEY = "tts_elevenlabs_key"

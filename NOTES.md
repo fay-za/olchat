@@ -271,7 +271,7 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   chat, "Add to library" only imports); publish/unpublish/update-public-copy from the local character profile
   when signed in. Room v2 migration adds `characters.serverId`.
 - [x] M11 polish/final docs: README, SETUP (server deployment, speech-to-text/voice calls, troubleshooting),
-  NOTES, version `0.11.0` (versionCode 11), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
+  NOTES, version `0.11.1` (versionCode 12), lint clean, 126 JVM unit tests + 10 server tests (1 optional MySQL
   integration test skipped here).
 
 ## Known limitations / not verified here
@@ -292,6 +292,10 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   chats, characters, themes) is exported/imported through the folder mirror. A separate "import transcript"
   UI is not implemented.
 - Chat export/share never includes hidden scenario instructions or API keys (system prompt is not exported).
+- **Secret storage (SecretStore.kt)**: values are AES-256-GCM encrypted with a non-exportable Android Keystore key;
+  writes use `commit()` (not `apply()`) so saving a key survives an immediate force-stop/swipe-away, all Keystore
+  access is serialised so concurrent first saves cannot create two master keys, and reads never generate a key
+  (a decrypt failure is logged under tag `SecretStore` and returns null instead of silently minting a new key).
 - **New in M8–M10 and NOT exercised on a device/emulator here**: Account & Server settings, sign-in/register
   against a real server, sync between two devices, Room migration v1→v2 (only compile/unit tested), Discover
   flows, publishing, group chat creation/turn-taking UI, voice call overlay (SpeechRecognizer + TTS loop,
@@ -309,7 +313,7 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
 - Group chats: speaker choice is deterministic (mention or rotation) — no AI "director" call. Regenerating or
   continuing keeps the same speaker; rewinds/branches work as in one-on-one chats.
 - Error banner on the character profile is reused for publish notices (shown in error colour).
-- Version: `versionCode 11`, `versionName "0.11.0"` reflects milestones 1–11.
+- Version: `versionCode 12`, `versionName "0.11.1"` reflects milestones 1–11 plus the 0.11.1 API-key persistence fix.
 
 ## Notes for the next session
 
