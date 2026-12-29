@@ -5,11 +5,10 @@ Jetpack Compose app (no copied logos, icons, artwork or text) with no paywalls, 
 cooldowns or waiting rooms.
 
 - Talk to characters with Ollama on your own computer, OpenAI, Anthropic (Claude) or any OpenAI-compatible endpoint.
-- Instant replies (typing indicator, then word-by-word reveal at 100 ms per word) or live streaming.
 - Character editor, Character Card V2 import/export (JSON + PNG), personas, pinned memories, rewinds, branches,
   alternate replies and multiple chats per character.
 - Story scenarios: ordered story beats the character steers toward without ever spoiling them.
-- Themes (built-in incl. Familiar and Cleaner palettes + Material You + custom editor), four customizable text styles, wallpapers.
+- Themes (built-in incl. + Material You + custom editor), four customizable text styles, wallpapers.
 - Text-to-speech: Android built-in (free/offline), ElevenLabs or OpenAI TTS, with an on-device audio cache.
 - Persistent folder backup through the Storage Access Framework that survives uninstalling the app.
 - Optional free account on your own OLChat server (`server/`): cloud sync of your characters and chats between
