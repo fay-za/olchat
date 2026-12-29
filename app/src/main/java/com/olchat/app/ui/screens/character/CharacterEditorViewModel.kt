@@ -224,16 +224,18 @@ class CharacterEditorViewModel @Inject constructor(
 
     fun pickAvatar(uri: Uri) {
         viewModelScope.launch {
-            val path = files.importImageFromUri(uri, FileStore.Kind.AVATAR) ?: return@launch
+            val path = files.importImageFromUri(uri, FileStore.Kind.AVATAR)
+            if (path == null) { _state.update { it.copy(error = "Couldn't read that image. Try another photo.") }; return@launch }
             val old = _state.value.avatarPath
-            _state.update { it.copy(avatarPath = path) }
+            _state.update { it.copy(avatarPath = path, error = null) }
             if (old != null && old != path && old != original?.avatarPath) files.deleteFile(old)
         }
     }
 
     fun pickWallpaper(uri: Uri) {
         viewModelScope.launch {
-            val path = files.importImageFromUri(uri, FileStore.Kind.WALLPAPER) ?: return@launch
+            val path = files.importImageFromUri(uri, FileStore.Kind.WALLPAPER)
+            if (path == null) { _state.update { it.copy(error = "Couldn't read that image. Try another photo.") }; return@launch }
             update { it.copy(wallpaperOverride = (it.wallpaperOverride ?: WallpaperConfig()).copy(type = WallpaperType.IMAGE, imagePath = path)) }
         }
     }

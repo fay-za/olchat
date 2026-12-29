@@ -26,13 +26,17 @@ class FileStore @Inject constructor(@ApplicationContext private val context: Con
     /** Copies a picked image into app storage, downscaled to at most [maxDim] px. No storage permission needed. */
     suspend fun importImageFromUri(uri: Uri, kind: Kind): String? = withContext(Dispatchers.IO) {
         runCatching {
+            // Decode bounds only. Note: with inJustDecodeBounds=true decodeStream always returns null (the sizes are
+            // written into the Options), so the stream result must not be null-checked here.
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return@runCatching null
+            val boundsStream = context.contentResolver.openInputStream(uri) ?: return@runCatching null
+            boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
             var sample = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= kind.maxDim) sample *= 2
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return@runCatching null
+            val bitmapStream = context.contentResolver.openInputStream(uri) ?: return@runCatching null
+            val bitmap = bitmapStream.use { BitmapFactory.decodeStream(it, null, opts) } ?: return@runCatching null
             val scaled = scaleDown(bitmap, kind.maxDim)
             saveBitmap(scaled, kind)
         }.getOrNull()

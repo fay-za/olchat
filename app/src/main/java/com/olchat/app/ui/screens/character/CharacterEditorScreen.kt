@@ -92,7 +92,6 @@ fun CharacterEditorScreen(onBack: () -> Unit, onDeleted: () -> Unit, vm: Charact
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     OutlinedButton(onClick = { avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(if (s.avatarPath == null) "Choose avatar" else "Change avatar") }
-                    HelpLine("Uses the system Photo Picker — no storage permission needed. The image is copied into the app and downscaled.")
                 }
             }
             OutlinedButton(onClick = { showTest = !showTest }, modifier = Modifier.fillMaxWidth()) { Text(if (showTest) "Hide test chat ▲" else "Test chat with this character ▼") }
