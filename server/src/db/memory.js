@@ -80,6 +80,8 @@ export class MemoryRepository {
   _publicRows() { return [...this.characters.values()].filter((c) => !c.deleted && c.visibility === 'public'); }
   async searchPublicCharacters({ q = '', category = '', tag = '', sort = 'new', limit = 20, offset = 0, viewerId = null } = {}) {
     let rows = this._publicRows();
+    // A published character is never shown in its own author's discovery views (the author keeps using the local copy).
+    if (viewerId) rows = rows.filter((c) => c.ownerId !== viewerId);
     const needle = q.trim().toLowerCase();
     if (needle) rows = rows.filter((c) => [c.name, c.tagline, c.description, c.personality, (c.tags ?? []).join(' ')].some((f) => String(f ?? '').toLowerCase().includes(needle)));
     if (category) rows = rows.filter((c) => c.category.toLowerCase() === category.toLowerCase());
@@ -143,10 +145,10 @@ export class MemoryRepository {
     const ch = this.characters.get(c.characterId); if (ch) ch.commentsCount = this._commentCount(c.characterId);
     return clone(c);
   }
-  async similarCharacters(id, limit = 10) {
+  async similarCharacters(id, limit = 10, viewerId = null) {
     const base = this.characters.get(id); if (!base) return [];
     const tags = new Set(base.tags ?? []);
-    return clone(this._publicRows().filter((c) => c.id !== id)
+    return clone(this._publicRows().filter((c) => c.id !== id && !(viewerId && c.ownerId === viewerId))
       .map((c) => ({ c, score: (c.category && c.category === base.category ? 2 : 0) + (c.tags ?? []).filter((t) => tags.has(t)).length }))
       .filter((x) => x.score > 0).sort((a, b) => b.score - a.score || b.c.likesCount - a.c.likesCount).slice(0, limit).map((x) => x.c));
   }

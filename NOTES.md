@@ -292,6 +292,12 @@ Lint: `./gradlew lintDebug` → 0 errors, 0 warnings ("No issues found").
   chats, characters, themes) is exported/imported through the folder mirror. A separate "import transcript"
   UI is not implemented.
 - Chat export/share never includes hidden scenario instructions or API keys (system prompt is not exported).
+- **Published characters and their author**: discovery hides a character from its owner (server filters own rows from
+  `/characters`, `/feed` and `/similar` for a signed-in viewer; the client also drops `creatorId == me`), and
+  `/users/:id/characters` returns nothing to the author themself, so the public copy never shows on the author's
+  client — they keep using the local character. Other users see the public copy as usual.
+- **Chat button on a character profile / Discover**: opens the latest existing one-on-one chat with that character;
+  only creates a new chat when none exists (or when "Start a chat with a scenario…" is tapped).
 - **Secret storage (SecretStore.kt)**: values are AES-256-GCM encrypted with a non-exportable Android Keystore key;
   writes use `commit()` (not `apply()`) so saving a key survives an immediate force-stop/swipe-away, all Keystore
   access is serialised so concurrent first saves cannot create two master keys, and reads never generate a key

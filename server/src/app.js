@@ -307,7 +307,8 @@ export async function buildApp({ config, repository, logger = false }) {
 
     rGet('/characters/:id/similar', async (req) => {
       if (!isUuid(req.params.id)) throw notFound('Character not found.');
-      return repository.similarCharacters(req.params.id, 10);
+      const viewer = await loadUser(req);
+      return repository.similarCharacters(req.params.id, 10, viewer?.id ?? null);
     }, { schema: { tags: ['discovery'], summary: 'Similar public characters' } });
 
     rGet('/tags', async (req) => ({ items: await repository.listTags(Math.min(Number(req.query?.limit) || 50, 100)) }));
@@ -357,6 +358,8 @@ export async function buildApp({ config, repository, logger = false }) {
       if (!isUuid(req.params.id)) throw notFound('User not found.');
       const { page, pageSize, offset } = clampPaging(req.query ?? {});
       const viewer = await loadUser(req);
+      // Authors don't see their own published copies in the directory — their library has the local versions.
+      if (viewer && viewer.id === req.params.id) return { items: [], total: 0, page, pageSize, hasMore: false };
       const rows = (await repository.listOwnerCharacters(req.params.id)).filter((c) => c.visibility === 'public' && !c.deleted).sort((a, b) => b.createdAt - a.createdAt);
       const items = rows.slice(offset, offset + pageSize);
       return { items: await Promise.all(items.map((c) => charView(c, viewer))), total: rows.length, page, pageSize, hasMore: offset + items.length < rows.length };

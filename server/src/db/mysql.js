@@ -141,6 +141,8 @@ export class MySqlRepository {
 
   async searchPublicCharacters({ q = '', category = '', tag = '', sort = 'new', limit = 20, offset = 0, viewerId = null } = {}) {
     const where = ["c.deleted = 0", "c.visibility = 'public'"]; const params = []; let orderBy = 'c.created_at DESC';
+    // Hidden from the author's own discovery views: they keep using their local copy.
+    if (viewerId) { where.push('(c.owner_id IS NULL OR c.owner_id <> ?)'); params.push(viewerId); }
     const needle = q.trim();
     if (needle) {
       if (needle.length >= 3) {
@@ -206,13 +208,15 @@ export class MySqlRepository {
     await this._recountComments(c.character_id);
     return { id, characterId: c.character_id };
   }
-  async similarCharacters(id, limit = 10) {
+  async similarCharacters(id, limit = 10, viewerId = null) {
     const base = await this.getCharacter(id); if (!base) return [];
     const tagRows = await this.q('SELECT t.name FROM character_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.character_id = ?', [id]);
     const tags = tagRows.map((r) => r.name);
     let tagSql = ''; const params = [id, base.category ?? ''];
+    const ownFilter = viewerId ? ' AND (c.owner_id IS NULL OR c.owner_id <> ?)' : '';
+    if (viewerId) params.push(viewerId);
     if (tags.length) { tagSql = ` OR EXISTS (SELECT 1 FROM character_tags ct2 JOIN tags t2 ON t2.id = ct2.tag_id WHERE ct2.character_id = c.id AND t2.name IN (${tags.map(() => '?').join(',')}))`; params.push(...tags); }
-    const rows = await this.q(`SELECT c.* FROM characters c WHERE c.deleted = 0 AND c.visibility = 'public' AND c.id <> ? AND (c.category = ?${tagSql}) ORDER BY c.likes_count DESC, c.created_at DESC LIMIT ?`, [...params, limit]);
+    const rows = await this.q(`SELECT c.* FROM characters c WHERE c.deleted = 0 AND c.visibility = 'public' AND c.id <> ? AND (c.category = ?${tagSql})${ownFilter} ORDER BY c.likes_count DESC, c.created_at DESC LIMIT ?`, [...params, limit]);
     return rows.map(mapCharacter);
   }
 

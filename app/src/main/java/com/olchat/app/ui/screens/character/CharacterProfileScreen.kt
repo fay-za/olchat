@@ -135,9 +135,15 @@ class CharacterProfileViewModel @Inject constructor(
         }
     }
 
-    /** Creates a chat (optionally with a scenario attached) and returns its id. Warns when no provider is configured yet. */
+    /**
+     * The "Chat" button: opens the latest existing one-on-one chat with this character instead of piling up new
+     * chats; only starts a fresh chat when there is none yet (or when a scenario was explicitly chosen).
+     */
     fun startChat(scenarioId: String?, onCreated: (String) -> Unit) {
         viewModelScope.launch {
+            if (scenarioId == null) {
+                chats.latestChatForCharacter(characterId)?.let { latest -> onCreated(latest.id); return@launch }
+            }
             val app = settings.value
             val resolved = providers.resolveFor(null, character.value, app)
             if (resolved == null) _notice.value = "No AI provider is set up yet — the chat works, but replies need one. Add a provider in Settings → Providers."

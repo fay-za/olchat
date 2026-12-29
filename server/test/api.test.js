@@ -160,6 +160,35 @@ test('characters: ownership, visibility, validation, delete', async () => {
   await app.close();
 });
 
+test('published characters are hidden from their author\'s discovery views but visible to everyone else', async () => {
+  const { app } = await makeApp();
+  const a = await register(app);
+  const b = await register(app);
+  const mine = (await app.inject({ method: 'POST', url: `${BASE}/characters`, headers: a.headers, payload: characterPayload({ name: 'Authors Own' }) })).json();
+  const other = (await app.inject({ method: 'POST', url: `${BASE}/characters`, headers: b.headers, payload: characterPayload({ name: 'Someone Else' }) })).json();
+  // author: search, feed, similar and creator page never show their own published copy
+  const aSearch = (await app.inject({ method: 'GET', url: `${BASE}/characters?q=Authors`, headers: a.headers })).json();
+  assert.equal(aSearch.total, 0);
+  const aAll = (await app.inject({ method: 'GET', url: `${BASE}/characters`, headers: a.headers })).json();
+  assert.deepEqual(aAll.items.map((c) => c.name), ['Someone Else']);
+  const aFeed = (await app.inject({ method: 'GET', url: `${BASE}/feed`, headers: a.headers })).json();
+  assert.ok(aFeed.new.every((c) => c.id !== mine.id) && aFeed.new.some((c) => c.id === other.id));
+  assert.ok(aFeed.trending.every((c) => c.id !== mine.id) && aFeed.recommended.every((c) => c.id !== mine.id));
+  assert.ok((await app.inject({ method: 'GET', url: `${BASE}/characters/${other.id}/similar`, headers: a.headers })).json().every((c) => c.id !== mine.id));
+  const aCreator = (await app.inject({ method: 'GET', url: `${BASE}/users/${a.user.id}/characters`, headers: a.headers })).json();
+  assert.equal(aCreator.total, 0);
+  // the author can still manage it via ?mine=1 and it is in their personal sync
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/characters?mine=1`, headers: a.headers })).json().total, 1);
+  assert.ok((await app.inject({ method: 'GET', url: `${BASE}/sync/pull?since=0`, headers: a.headers })).json().characters.some((c) => c.id === mine.id));
+  // other users and signed-out visitors see it normally
+  assert.deepEqual((await app.inject({ method: 'GET', url: `${BASE}/characters?q=Authors`, headers: b.headers })).json().items.map((c) => c.id), [mine.id]);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/characters?q=Authors` })).json().total, 1);
+  assert.ok((await app.inject({ method: 'GET', url: `${BASE}/feed`, headers: b.headers })).json().new.some((c) => c.id === mine.id));
+  assert.ok((await app.inject({ method: 'GET', url: `${BASE}/characters/${other.id}/similar`, headers: b.headers })).json().some((c) => c.id === mine.id));
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/users/${a.user.id}/characters`, headers: b.headers })).json().total, 1);
+  await app.close();
+});
+
 test('published avatars: stored as data URL in card.avatarData, kept on edits and sync pushes', async () => {
   const { app } = await makeApp();
   const a = await register(app);

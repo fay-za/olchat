@@ -90,6 +90,8 @@ data class DiscoverUi(
     val loading: Boolean = false,
     val error: String? = null,
     val signedIn: Boolean = false,
+    /** Signed-in user id: their own published characters are hidden from Discover (they keep the local copies). */
+    val meId: String? = null,
 )
 
 @HiltViewModel
@@ -101,6 +103,9 @@ class DiscoverViewModel @Inject constructor(private val api: ServerApi) : ViewMo
         _ui.value = _ui.value.copy(signedIn = api.isSignedIn())
         viewModelScope.launch {
             runCatching { api.categories() }.onSuccess { list -> _ui.value = _ui.value.copy(categories = list.map { it.name }.take(16)) }
+        }
+        if (api.isSignedIn()) viewModelScope.launch {
+            runCatching { api.me() }.onSuccess { me -> _ui.value = _ui.value.copy(meId = me.id) }
         }
         search(reset = true)
     }
@@ -118,8 +123,10 @@ class DiscoverViewModel @Inject constructor(private val api: ServerApi) : ViewMo
             runCatching { api.searchCharacters(q = s.query.trim(), category = s.category, sort = s.sort, page = page, pageSize = 20) }
                 .onSuccess { res ->
                     val cur = _ui.value
+                    // Never list your own published copies — the public version is for everyone else.
+                    val visible = res.items.filter { c -> cur.meId == null || c.creatorId != cur.meId }
                     _ui.value = cur.copy(
-                        items = if (reset) res.items else cur.items + res.items, page = page, hasMore = res.hasMore, total = res.total, loading = false, error = null,
+                        items = if (reset) visible else cur.items + visible, page = page, hasMore = res.hasMore, total = res.total, loading = false, error = null,
                     )
                 }
                 .onFailure { e -> _ui.value = _ui.value.copy(loading = false, error = friendly(e)) }
@@ -298,6 +305,8 @@ class DiscoverCharacterViewModel @Inject constructor(
     fun chatWith(onOpenChat: (String) -> Unit) = busy {
         val localId = ensureLocal() ?: return@busy null
         mirror.requestBackup()
+        // Like the profile's Chat button: reuse the latest chat with this character; only start one if there is none.
+        chats.latestChatForCharacter(localId)?.let { latest -> onOpenChat(latest.id); return@busy null }
         val persona = personas.preferred()
         val chat = chats.createChat(listOf(localId), persona?.id, null, title = "")
         mirror.requestBackup()

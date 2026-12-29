@@ -34,6 +34,10 @@ class ChatRepository @Inject constructor(private val db: AppDatabase, private va
     fun newId(): String = UUID.randomUUID().toString()
 
     suspend fun getChat(id: String): ChatEntity? = db.chats().get(id)
+
+    /** Most recently updated one-on-one chat with [characterId] (group chats are not counted). Null when there is none. */
+    suspend fun latestChatForCharacter(characterId: String): ChatEntity? =
+        db.chats().getAll().filter { !it.deleted && it.characterIds == listOf(characterId) }.maxByOrNull { it.updatedAt }
     suspend fun getMessage(id: String): MessageEntity? = db.messages().get(id)
     suspend fun activeMessages(chatId: String): List<MessageEntity> = db.messages().getActiveByChat(chatId)
 
