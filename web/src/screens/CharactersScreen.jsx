@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { MwButton, MwTextField, ChipRow } from '../components/ui.jsx';
+import { MwButton, MwTextField, ChipRow, MdIcon } from '../components/ui.jsx';
 import { Avatar, Empty, ErrorBox, Loading } from '../components/ui.jsx';
 import { charAvatar, formatRelative } from '../lib/util.js';
 import { publishCharacter, unpublishCharacter } from '../lib/publishing.js';
@@ -77,7 +77,7 @@ export default function CharactersScreen({ app, favoritesOnly = false }) {
             <div className="grow">
               <div className="row wrap" style={{ gap: 6 }}>
                 <strong>{c.name}</strong>
-                <button className="star-btn" aria-label={c.card?.local?.isFavorite ? 'Remove from favorites' : 'Add to favorites'} title={c.card?.local?.isFavorite ? 'Remove from favorites' : 'Add to favorites'} onClick={() => toggleFavorite(c)}>{c.card?.local?.isFavorite ? '★' : '☆'}</button>
+                <button className="star-btn" aria-label={c.card?.local?.isFavorite ? 'Remove from favorites' : 'Add to favorites'} title={c.card?.local?.isFavorite ? 'Remove from favorites' : 'Add to favorites'} onClick={() => toggleFavorite(c)}><MdIcon name={c.card?.local?.isFavorite ? 'star' : 'star_border'} filled={!!c.card?.local?.isFavorite} size={20} /></button>
                 {serverId ? <span className="badge ok">Published</span> : <span className="badge">Local</span>}
                 {(c.tags || []).slice(0, 4).map((t) => <span className="badge accent" key={t}>{t}</span>)}
               </div>

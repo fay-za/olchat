@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, Field, ErrorBox, Banner, Avatar, Toggle } from '../components/ui.jsx';
+import { Modal, Field, ErrorBox, Banner, Avatar, Toggle, MdIcon } from '../components/ui.jsx';
 import { resolveAiSettings, providerInfo } from '../lib/config.js';
 import { shareChatToServer, leaveSharedGroup } from '../lib/shared.js';
 import { useStoreVersion } from '../lib/react.js';
@@ -92,7 +92,7 @@ export function ChatSettingsModal({ app, chat, onClose }) {
             <Field label="Persona (who you are to the characters)">
               <select className="input" value={chat.personaId || ''} onChange={(e) => setOption({ personaId: e.target.value || null })}>
                 <option value="">Default persona{defaultPersona ? ` (${defaultPersona.name})` : ' (none)'}</option>
-                {personas.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isDefault ? ' ★' : ''}</option>)}
+                {personas.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isDefault ? ' (default)' : ''}</option>)}
               </select>
             </Field>
           </div>
@@ -118,8 +118,8 @@ export function ChatSettingsModal({ app, chat, onClose }) {
             {activeBeat ? <div className="mt small">Current beat: <strong>{activeBeat.title}</strong>{activeBeat.whatMustHappen ? ` — ${activeBeat.whatMustHappen}` : ''}</div> : null}
             <div className="tiny muted mt">{(scenario.milestones || []).map((m) => {
               const p = (state?.progress || []).find((x) => x.milestoneId === m.id);
-              const mark = p?.status === 'COMPLETED' ? '✓' : p?.status === 'SKIPPED' ? '↷' : p?.status === 'ACTIVE' ? '▶' : '○';
-              return <span key={m.id} style={{ marginRight: 10 }}>{mark} {m.title}</span>;
+              const mark = p?.status === 'COMPLETED' ? 'check_circle' : p?.status === 'SKIPPED' ? 'skip_next' : p?.status === 'ACTIVE' ? 'play_circle' : 'radio_button_unchecked';
+              return <span key={m.id} style={{ marginRight: 10, display: 'inline-flex', alignItems: 'center', gap: 3 }}><MdIcon name={mark} size={14} /> {m.title}</span>;
             })}</div>
           </div>
         ) : null}

@@ -381,3 +381,21 @@ textarea, .composer-inner textarea { font-size: var(--chat-font-size, 16px); }
 .mw-nav-bar { display: block !important; width: 100%; }
 
 .search-bar > md-outlined-text-field { flex: 1 1 auto; width: 100%; }
+
+/* Material Symbols font icons (replace emoji glyphs) */
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal; font-style: normal; font-size: 24px; line-height: 1;
+  letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap;
+  word-wrap: normal; direction: ltr; -webkit-font-feature-settings: 'liga'; font-feature-settings: 'liga';
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  vertical-align: middle; user-select: none; flex: 0 0 auto;
+}
+.md-icon { display: inline-flex; align-items: center; justify-content: center; width: 1em; height: 1em; overflow: hidden; }
+.nav-icon { font-size: 24px !important; }
+.create-card-icon .md-icon { color: var(--accent); }
+.star-btn .md-icon { color: var(--warn); }
+.mini-icon-btn { display: inline-flex; align-items: center; gap: 3px; }
+.mw-btn .md-icon { margin-inline-end: 6px; }
+.create-card-arrow.md-icon { color: var(--muted); width: 22px; height: 22px; }
+.milestone-icons { display: inline-flex; align-items: center; gap: 3px; }

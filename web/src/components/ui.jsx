@@ -3,6 +3,16 @@ import { charAvatar, charInitial } from '../lib/util.js';
 import { MwButton, MwIconButton, MwSwitch, MwTextField, MwChip, MwTabs, MwDialog, MwProgress, MwNavigationBar } from './mw.jsx';
 
 export { MwButton, MwIconButton, MwSwitch, MwTextField, MwChip, MwTabs, MwDialog, MwProgress, MwNavigationBar };
+
+export function MdIcon({ name, filled = false, size = 24, className = '', style }) {
+  return (
+    <span
+      className={`material-symbols-outlined md-icon ${className}`.trim()}
+      aria-hidden="true"
+      style={{ fontSize: size, fontVariationSettings: filled ? "'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24" : "'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24", ...style }}
+    >{name}</span>
+  );
+}
 export const Button = MwButton;
 
 export function Avatar({ character, name, src, size = 40, square = false }) {
@@ -25,7 +35,7 @@ export function Modal({ title, onClose, children, wide = false, footer = null })
       open
       wide={wide}
       onClose={onClose}
-      title={<div className="mw-dialog-head"><span className="mw-dialog-heading">{title}</span><MwIconButton label="Close" onClick={onClose}>✕</MwIconButton></div>}
+      title={<div className="mw-dialog-head"><span className="mw-dialog-heading">{title}</span><MwIconButton label="Close" onClick={onClose}><MdIcon name="close" size={20} /></MwIconButton></div>}
       actions={footer || null}
     >
       {children}

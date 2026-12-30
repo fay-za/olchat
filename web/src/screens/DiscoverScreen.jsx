@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Avatar, Modal, Empty, ErrorBox, Loading, Banner } from '../components/ui.jsx';
+import { Avatar, Modal, Empty, ErrorBox, Loading, Banner, MdIcon, MwButton } from '../components/ui.jsx';
 import { formatRelative } from '../lib/util.js';
 import { useStoreVersion } from '../lib/react.js';
 import { resolveAiSettings, aiConfigProblem } from '../lib/config.js';
@@ -321,7 +321,7 @@ function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCrea
       <div className="row wrap">
         <button className="btn primary" onClick={startChat} disabled={busy}>{translating ? 'Translating…' : busy ? 'Opening…' : 'Chat'}</button>
         <button className="btn" onClick={importCopy} disabled={!!existing || busy}>{existing ? 'Saved in library' : translating ? 'Translating…' : 'Save to library'}</button>
-        <button className="btn" onClick={toggleLike} disabled={liking}>{detail.liked ? '♥ Liked' : '♡ Like'}{typeof detail.likesCount === 'number' ? ` · ${detail.likesCount}` : ''}</button>
+        <MwButton variant={detail.liked ? 'tonal' : 'outlined'} onClick={toggleLike} disabled={liking}><MdIcon name={detail.liked ? 'favorite' : 'favorite_border'} filled={detail.liked} size={18} />{detail.liked ? 'Liked' : 'Like'}{typeof detail.likesCount === 'number' ? ` ${detail.likesCount}` : ''}</MwButton>
         {isStaff ? (
           <button className="btn danger" onClick={deleteFromServer} disabled={busy}>
             {busy ? 'Removing…' : (isOwnCharacter ? 'Unpublish from server' : 'Remove from server (moderator)')}

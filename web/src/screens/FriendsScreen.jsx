@@ -217,7 +217,7 @@ export default function FriendsScreen({ app }) {
             </div>
           </div>
         );
-      }) : <div className="small muted mb">No shared groups yet. Create a group chat and share it from the chat's ⋮ menu.</div>}
+      }) : <div className="small muted mb">No shared groups yet. Create a group chat and share it from the chat menu.</div>}
 
       {inviteGroup ? <InviteToGroupModal app={app} group={inviteGroup} friends={friends} onClose={() => setInviteGroup(null)} /> : null}
     </div>

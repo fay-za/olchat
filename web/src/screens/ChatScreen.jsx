@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Avatar, Banner, Empty, MwButton, MwTextField, Modal } from '../components/ui.jsx';
+import { Avatar, Banner, Empty, MwButton, MwTextField, Modal, MdIcon } from '../components/ui.jsx';
 import { useStoreVersion } from '../lib/react.js';
 import { chatDisplayTitle, messageText, formatClock } from '../lib/util.js';
 import { buildPrompt, buildChatHistory, aiPayload } from '../lib/prompt.js';
@@ -263,7 +263,7 @@ export default function ChatScreen({ app, chatId }) {
     return (
       <div className="chat-page">
         <header className="chat-header">
-          <button className="btn ghost icon" onClick={closeChat} aria-label="Back">←</button>
+          <button className="btn ghost icon" onClick={closeChat} aria-label="Back"><MdIcon name="arrow_back" size={20} /></button>
           <div className="chat-header-title"><div className="name">Chat not found</div></div>
         </header>
         <div className="content"><Empty title="This chat is not available"><button className="btn primary mt" onClick={closeChat}>Back to chats</button></Empty></div>
@@ -282,13 +282,13 @@ export default function ChatScreen({ app, chatId }) {
   return (
     <div className="chat-page">
       <header className="chat-header">
-        <button className="btn ghost icon" onClick={closeChat} aria-label="Back">←</button>
+        <button className="btn ghost icon" onClick={closeChat} aria-label="Back"><MdIcon name="arrow_back" size={20} /></button>
         {firstChar ? <Avatar character={firstChar} size={36} /> : null}
         <div className="chat-header-title">
           <div className="name ellipsis">{title}</div>
           <div className="sub ellipsis">{subtitle}</div>
         </div>
-        <button className="btn ghost icon" onClick={() => setSettingsOpen(true)} aria-label="Chat settings" title="Chat settings">⋮</button>
+        <button className="btn ghost icon" onClick={() => setSettingsOpen(true)} aria-label="Chat settings" title="Chat settings"><MdIcon name="more_vert" size={20} /></button>
       </header>
 
       <div className="messages">
@@ -310,7 +310,7 @@ export default function ChatScreen({ app, chatId }) {
                     {m.synced === false ? <span className="badge warn">Sending…</span> : null}
                     {isFriend && m.sharedSeq ? <span>#{m.sharedSeq}</span> : null}
                     <span className="msg-actions">
-                      {speechSupported() ? <button className="mini-btn" onClick={() => speakMessageText(m.id, text)}>{speakingId === m.id ? '■ Stop' : '🔊 Read'}</button> : null}
+                      {speechSupported() ? <button className="mini-btn mini-icon-btn" onClick={() => speakMessageText(m.id, text)}><MdIcon name={speakingId === m.id ? 'stop' : 'volume_up'} size={17} />{speakingId === m.id ? 'Stop' : 'Read'}</button> : null}
                       <button className="mini-btn" onClick={() => startEdit(m)}>Edit</button>
                       {!sharedGroupId ? <button className="mini-btn" onClick={() => rewindTo(m)}>Rewind</button> : null}
                       <button className="mini-btn" onClick={() => copyText(text)}>Copy</button>
@@ -342,15 +342,15 @@ export default function ChatScreen({ app, chatId }) {
                   <span className="msg-actions">
                     {alts.length > 1 ? (
                       <>
-                        <button className="mini-btn" onClick={() => switchAlternate(m, -1)} disabled={idx <= 0} aria-label="Previous alternate">‹</button>
+                        <button className="mini-btn" onClick={() => switchAlternate(m, -1)} disabled={idx <= 0} aria-label="Previous alternate"><MdIcon name="chevron_left" size={18} /></button>
                         <span>{idx + 1}/{alts.length}</span>
-                        <button className="mini-btn" onClick={() => switchAlternate(m, 1)} disabled={idx >= alts.length - 1} aria-label="Next alternate">›</button>
+                        <button className="mini-btn" onClick={() => switchAlternate(m, 1)} disabled={idx >= alts.length - 1} aria-label="Next alternate"><MdIcon name="chevron_right" size={18} /></button>
                       </>
                     ) : null}
                     {isLast && !streaming ? (
-                      <button className="mini-btn" onClick={() => generateReply({ characterId: m.characterId || activeSpeakerId, regenerateMessage: m })}>↻ Regenerate</button>
+                      <button className="mini-btn mini-icon-btn" onClick={() => generateReply({ characterId: m.characterId || activeSpeakerId, regenerateMessage: m })}><MdIcon name="refresh" size={17} />Regenerate</button>
                     ) : null}
-                    {speechSupported() ? <button className="mini-btn" onClick={() => speakMessageText(m.id, text)}>{speakingId === m.id ? '■ Stop' : '🔊 Read'}</button> : null}
+                    {speechSupported() ? <button className="mini-btn mini-icon-btn" onClick={() => speakMessageText(m.id, text)}><MdIcon name={speakingId === m.id ? 'stop' : 'volume_up'} size={17} />{speakingId === m.id ? 'Stop' : 'Read'}</button> : null}
                     <button className="mini-btn" onClick={() => pinMessage(m)}>Pin</button>
                     <button className="mini-btn" onClick={() => startEdit(m)}>Edit</button>
                     {!sharedGroupId ? <button className="mini-btn" onClick={() => branchFrom(m)}>Branch</button> : null}
@@ -379,7 +379,7 @@ export default function ChatScreen({ app, chatId }) {
 
           {!stream && lastMsg && lastMsg.role === 'USER' ? (
             <div className="row" style={{ justifyContent: 'flex-start', marginTop: 2 }}>
-              <button className="btn small" onClick={() => generateReply({ characterId: activeSpeakerId })} disabled={!chatCharacters.length}>↻ Generate reply</button>
+              <MwButton variant="outlined" onClick={() => generateReply({ characterId: activeSpeakerId })} disabled={!chatCharacters.length}><MdIcon name="refresh" size={18} />Generate reply</MwButton>
             </div>
           ) : null}
 
@@ -406,7 +406,7 @@ export default function ChatScreen({ app, chatId }) {
         ) : null}
         {!chatCharacters.length ? (
           <div className="setup-banner" style={{ marginBottom: 8 }}>
-            The character for this chat is no longer in your library. You can still read the history or delete the chat in ⋮.
+            The character for this chat is no longer in your library. You can still read the history or delete the chat from the chat menu.
           </div>
         ) : null}
         <div className="composer-inner">
@@ -414,9 +414,9 @@ export default function ChatScreen({ app, chatId }) {
             placeholder={chatCharacters.length ? `Message ${activeSpeaker?.name || 'character'}…` : 'No character to reply'} disabled={!chatCharacters.length}
             aria-label="Message" />
           {streaming ? (
-            <MwButton variant="outlined" danger className="send" onClick={stopStream}>■ Stop</MwButton>
+            <MwButton variant="outlined" danger className="send" onClick={stopStream}><MdIcon name="stop" size={18} />Stop</MwButton>
           ) : (
-            <MwButton variant="filled" className="send" onClick={send} disabled={!input.trim() || !chatCharacters.length}>Send</MwButton>
+            <MwButton variant="filled" className="send" onClick={send} disabled={!input.trim() || !chatCharacters.length}><MdIcon name="send" size={18} />Send</MwButton>
           )}
         </div>
         <div className="composer-hint">

@@ -13,10 +13,10 @@ import SettingsScreen from './screens/SettingsScreen.jsx';
 import ChatScreen from './screens/ChatScreen.jsx';
 
 const TABS = [
-  { id: 'home', label: 'Home', icon: '🏠' },
-  { id: 'create', label: 'Create', icon: '＋' },
-  { id: 'chats', label: 'Chats', icon: '💬' },
-  { id: 'settings', label: 'Settings', icon: '⚙' },
+  { id: 'home', label: 'Home', icon: 'home' },
+  { id: 'create', label: 'Create', icon: 'add_circle' },
+  { id: 'chats', label: 'Chats', icon: 'chat' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
 const initialTab = () => { const h = (globalThis.location?.hash || '').replace(/^#/, ''); return TABS.some((t) => t.id === h) ? h : 'home'; };

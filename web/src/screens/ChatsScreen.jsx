@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Avatar, Empty, Modal, Field } from '../components/ui.jsx';
+import { Avatar, Empty, Modal, Field, MdIcon } from '../components/ui.jsx';
 import { chatDisplayTitle, chatPreviewText, formatRelative } from '../lib/util.js';
 import { useStoreVersion } from '../lib/react.js';
 
@@ -123,7 +123,7 @@ export function NewChatModal({ app, onClose, onNoCharacters }) {
                 <div className={`list-row${on ? ' active' : ''}`} key={c.id} onClick={() => toggle(c.id)}>
                   <Avatar character={c} size={40} />
                   <div className="grow"><strong>{c.name}</strong>{c.tagline ? <div className="tiny muted ellipsis">{c.tagline}</div> : null}</div>
-                  <span className="badge accent" style={{ opacity: on ? 1 : 0.25 }}>{on ? '✓' : '＋'}</span>
+                  <span className="badge accent" style={{ opacity: on ? 1 : 0.35 }}><MdIcon name={on ? 'check' : 'add'} size={15} /></span>
                 </div>
               );
             })}

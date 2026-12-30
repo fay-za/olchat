@@ -17,6 +17,7 @@ import '@material/web/labs/navigationbar/navigation-bar.js';
 import '@material/web/labs/navigationtab/navigation-tab.js';
 import '@material/web/progress/linear-progress.js';
 import '@material/web/divider/divider.js';
+import '@fontsource/material-symbols-outlined/400.css';
 import './styles.css';
 import { initI18n } from './lib/i18n.js';
 

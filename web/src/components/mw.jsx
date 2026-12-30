@@ -142,8 +142,8 @@ export function MwNavigationBar({ items, value, onChange }) {
     <md-navigation-bar ref={ref} className="mw-nav-bar">
       {items.map((item) => (
         <md-navigation-tab key={item.id} label={item.label}>
-          <span slot="active-icon" className="nav-icon">{item.icon}</span>
-          <span slot="inactive-icon" className="nav-icon">{item.icon}</span>
+          <span slot="active-icon" className="material-symbols-outlined nav-icon" style={{ fontVariationSettings: "'FILL' 1, 'wght' 500" }} aria-hidden="true">{item.icon}</span>
+          <span slot="inactive-icon" className="material-symbols-outlined nav-icon" aria-hidden="true">{item.icon}</span>
         </md-navigation-tab>
       ))}
     </md-navigation-bar>

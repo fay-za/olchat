@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { MwButton, SectionTitle, ErrorBox } from '../components/ui.jsx';
+import { MwButton, SectionTitle, ErrorBox, MdIcon } from '../components/ui.jsx';
 import { parseCardJson, extractCardFromPng } from '../lib/cardCodec.js';
 import CharacterEditor from './CharacterEditor.jsx';
 import { NewChatModal } from './ChatsScreen.jsx';
@@ -32,11 +32,11 @@ export default function CreateScreen({ app }) {
   };
 
   const actions = [
-    { id: 'character', icon: '🎭', title: 'New character', text: 'Write a character from scratch with greeting, personality and example dialogue.', onClick: () => setEditor(true) },
-    { id: 'import', icon: '📥', title: 'Import character card', text: 'Import a Character Card V2 JSON or PNG file into your library.', onClick: () => fileRef.current?.click() },
-    { id: 'persona', icon: '🙋', title: 'New persona', text: 'Create a persona for how you appear in chats.', onClick: () => setPersonaOpen(true) },
-    { id: 'scenario', icon: '📖', title: 'New scenario', text: 'Create ordered story beats a character can follow.', onClick: () => setScenarioOpen(true) },
-    { id: 'group', icon: '👥', title: 'New group chat', text: 'Chat with several characters in one conversation.', onClick: () => setGroupOpen(true) },
+    { id: 'character', icon: 'face', title: 'New character', text: 'Write a character from scratch with greeting, personality and example dialogue.', onClick: () => setEditor(true) },
+    { id: 'import', icon: 'upload_file', title: 'Import character card', text: 'Import a Character Card V2 JSON or PNG file into your library.', onClick: () => fileRef.current?.click() },
+    { id: 'persona', icon: 'account_circle', title: 'New persona', text: 'Create a persona for how you appear in chats.', onClick: () => setPersonaOpen(true) },
+    { id: 'scenario', icon: 'auto_stories', title: 'New scenario', text: 'Create ordered story beats a character can follow.', onClick: () => setScenarioOpen(true) },
+    { id: 'group', icon: 'group', title: 'New group chat', text: 'Chat with several characters in one conversation.', onClick: () => setGroupOpen(true) },
   ];
 
   return (
@@ -48,12 +48,12 @@ export default function CreateScreen({ app }) {
       <div className="create-grid">
         {actions.map((a) => (
           <button key={a.id} className="create-card" onClick={a.onClick}>
-            <span className="create-card-icon" aria-hidden="true">{a.icon}</span>
+            <span className="create-card-icon"><MdIcon name={a.icon} size={24} /></span>
             <span className="grow">
               <strong>{a.title}</strong>
               <span className="small muted create-card-text">{a.text}</span>
             </span>
-            <span className="create-card-arrow" aria-hidden="true">›</span>
+            <MdIcon name="chevron_right" size={22} className="create-card-arrow" />
           </button>
         ))}
       </div>
