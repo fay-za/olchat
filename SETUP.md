@@ -240,6 +240,40 @@ public servers).
    are additive, so old data keeps working. **Backups**: `mysqldump --single-transaction olchat > olchat-$(date +%F).sql`
    on a schedule; no user files live on disk.
 
+   **Automatic updates (optional, systemd):** install the bundled updater once to have the server check GitHub every
+   5 minutes and update itself to the latest published release:
+
+   ```bash
+   cd /opt/olchat/server/deploy
+   sudo ./install-olchat-updater.sh
+   sudo systemctl start olchat-update-server          # run the first check now
+   journalctl -u olchat-update-server -n 50 --no-pager
+   ```
+
+   It installs `/usr/local/sbin/olchat-update-server` plus `olchat-update-server.service` and
+   `olchat-update-server.timer` (runs at `*:0/5`). Each run checks the latest GitHub release
+   (`https://github.com/fay-za/olchat/releases/latest`), skips when the tag in
+   `/var/lib/olchat-updater/deployed-tag` is already current (the first run deploys the latest release even if the
+   version is untracked), otherwise it downloads that tag's archive and then:
+
+   1. backs up the current `src/`, `public/`, `package.json`, `package-lock.json` and `deploy/` to
+      `/opt/olchat/backups/<timestamp>-<oldtag>` (keeps the last 5);
+   2. replaces those files with the release's `server/` files (the release's rebuilt web client is in `public/`);
+   3. runs `npm ci --omit=dev` as the `olchat` service user, loads `/etc/olchat/olchat-api.env` and runs
+      `npm run migrate` (so new SQL migrations such as `003_moderator.sql` are applied automatically);
+   4. restarts `olchat-api`, waits up to 25 s for `GET <OLCHAT_BASE_PATH>/health`, and records the new tag. If any
+      step fails it restores the backup, re-installs the old dependencies and restarts the previous version.
+
+   The Apache configuration is not changed automatically, and the updater never touches `/etc/olchat/olchat-api.env`,
+   MySQL data or Apache files. Logs go to `journalctl -u olchat-update-server`; check the schedule with
+   `systemctl list-timers olchat-update-server.timer`. Pause updates with
+   `systemctl disable --now olchat-update-server.timer` (or run the script manually any time). Paths, the service
+   user, repo, backup count and related options can be overridden in `/etc/default/olchat-updater` using the
+   variable names documented at the top of `deploy/olchat-update-server.sh` (for example
+   `OLCHAT_APP_DIR=/srv/olchat/server`). Rollback caveat: SQL migrations already applied stay applied, so restoring
+   an older code version after a failed migration expects the additive schema to remain compatible. The updater
+   needs `curl`, `tar`, `flock`, `runuser`, `systemctl` and `npm`/`node` on the server.
+
 9. **Moderator accounts**: to give someone moderator rights (they can remove public characters and comments from
    the server, from Discover in the Android app and on the web; they cannot disable users), run on the server after
    applying migrations (`003_moderator.sql` adds the column):
@@ -338,6 +372,7 @@ not updated after sharing; leaving a shared group is API-only for now (the owner
 | App or web UI is in the wrong language | Android: Settings → Appearance → Language. Web: Settings → Preferences → Language. "Follow system" picks Russian, Ukrainian, Spanish or French from the device/browser language and falls back to English for other languages. |
 | "Translate character when copying to my device" fails | That option uses your default AI provider (Settings → Providers). Add/select one first. It appears only when the app language is not English and translates the character card text with the model before saving the local copy; the public copy on the server is never changed. |
 | A moderator doesn't see the "Remove from server" button | Update the server (migration `003_moderator.sql`, `npm run migrate`, restart), set `is_moderator = 1` for that account (see step 9), then reload the web page or reopen the character in the Android app (Account settings shows a "Moderator" badge when the role is active). |
+| Automatic server updates not running | `systemctl status olchat-update-server.timer`, `systemctl list-timers olchat-update-server.timer`, and `journalctl -u olchat-update-server -n 100 --no-pager` show the last check. Run a check immediately with `systemctl start olchat-update-server` and read the log. Override `OLCHAT_APP_DIR`/`OLCHAT_SERVICE_USER`/`OLCHAT_ENV_FILE` in `/etc/default/olchat-updater` if your install paths or service user differ from the defaults (`/opt/olchat/server`, `olchat`, `/etc/olchat/olchat-api.env`). |
 | In-app update can't open the installer | On first use Android asks you to allow "Install unknown apps" for OLChat: tap the prompt, enable the switch on the settings screen that opens, go back and tap "Install update" again. Updates are only offered when the installed version is older than the latest GitHub release and the APK is signed with the same release key. |
 | Group chat answers from the wrong character | Write `@Name` (the character's name) in your message to pick who answers next; otherwise the characters take turns in order. |
 | Voice call does not hear me | Check that microphone permission is allowed (tap the mic button to be asked again), that no other app is using the mic, and that an Android speech-recognition service is enabled under Settings → System → Languages & input → On-device/voice input. You can always type in the call screen. |

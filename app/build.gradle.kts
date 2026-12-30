@@ -27,8 +27,8 @@ android {
         applicationId = "com.olchat.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.13.5"
+        versionCode = 24
+        versionName = "0.13.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

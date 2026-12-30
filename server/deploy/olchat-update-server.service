@@ -1,0 +1,15 @@
+# /etc/systemd/system/olchat-update-server.service
+# Installed by deploy/install-olchat-updater.sh. Checks GitHub every 5 minutes via olchat-update-server.timer.
+[Unit]
+Description=OLChat server auto-updater
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/olchat/server
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=-/etc/default/olchat-updater
+ExecStart=/usr/local/sbin/olchat-update-server
+TimeoutStartSec=600
+Nice=10

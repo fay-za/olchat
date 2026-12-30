@@ -17,7 +17,8 @@ cooldowns or waiting rooms.
   fields with your AI provider before saving the local copy.
 - Persistent folder backup through the Storage Access Framework that survives uninstalling the app.
 - Optional free account on your own OLChat server (`server/`): cloud sync of your characters and chats between
-  devices (newest edit wins), plus publishing characters to a public directory.
+  devices (newest edit wins), plus publishing characters to a public directory. The server ships with an optional
+  systemd auto-updater timer that checks GitHub every 5 minutes, installs new server releases and rolls back on failure.
 - Discovery: browse and search public characters (new, trending, featured, recommended, categories), like,
   comment, follow creators, and chat with any character as a private local copy. Your own published characters
   appear in Discover too; opening or chatting with them uses your local library copy instead of a duplicate import.

@@ -47,6 +47,14 @@ systemctl enable --now olchat-api
   other users' comments through `DELETE /comments/:id`). Public user objects expose `isAdmin`, `isModerator` and
   `role` (`admin` | `moderator` | `user`). Grant on the server:
   `UPDATE users SET is_moderator = 1 WHERE username = 'name';` (no restart needed).
+- **Auto-updates**: `deploy/install-olchat-updater.sh` installs `olchat-update-server.service` +
+  `olchat-update-server.timer` (runs every 5 minutes). The script checks the latest GitHub release, downloads that
+  tag's archive, backs up the current `src/`/`public/`/package files to `/opt/olchat/backups/`, installs the new
+  server files, runs `npm ci --omit=dev` and `npm run migrate`, restarts `olchat-api`, verifies `/health`, and
+  records the deployed tag in `/var/lib/olchat-updater/deployed-tag`; on any failure it restores the backup and
+  restarts the old version. It runs as root, runs npm as the `olchat` service user, never edits the env file or
+  Apache config, and keeps the last 5 backups. Logs: `journalctl -u olchat-update-server`. See SETUP.md step 8 for
+  installation and `/etc/default/olchat-updater` overrides.
 - Refresh tokens are random opaque strings stored only as SHA-256 hashes; they rotate on every refresh and
   reuse revokes the whole token family. Use `openssl rand -hex 48` for both JWT secrets.
 
@@ -118,7 +126,7 @@ test/api.test.js     API tests (node:test, in-memory)
 test/ai.test.js      AI proxy + web static serving tests (node:test, mock upstream)
 test/mysql-params.test.js  placeholder/parameter audit for every MySqlRepository query (fake pool)
 test/integration.test.js  optional MySQL integration test (MYSQL_TEST_* env vars)
-deploy/              systemd unit + Apache snippet (proxies /olchat-api and /olchat)
+deploy/              systemd units (API + 5-minute auto-updater timer), updater/installer scripts, Apache snippet
 ```
 
 The web client source lives in `../web/` (React + Vite). `server/public/` is its production build and is tracked so
