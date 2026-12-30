@@ -153,9 +153,9 @@ class SettingsViewModel @Inject constructor(
     fun setSimilarity(v: Float) { viewModelScope.launch { settingsRepo.setElevenLabs(settings.value.elevenLabsModel, settings.value.elevenLabsStability, v) } }
     fun setOpenAiModel(v: String) { viewModelScope.launch { settingsRepo.setOpenAiTts(v, settings.value.openAiTtsVoice) } }
     fun setOpenAiVoice(v: String) { viewModelScope.launch { settingsRepo.setOpenAiTts(settings.value.openAiTtsModel, v) } }
-    fun setOpenAiCompatBaseUrl(v: String) { viewModelScope.launch { val s = settings.value; settingsRepo.setOpenAiCompatTts(v, s.openAiCompatTtsModel, s.openAiCompatTtsVoice) } }
-    fun setOpenAiCompatModel(v: String) { viewModelScope.launch { val s = settings.value; settingsRepo.setOpenAiCompatTts(s.openAiCompatTtsBaseUrl, v, s.openAiCompatTtsVoice) } }
-    fun setOpenAiCompatVoice(v: String) { viewModelScope.launch { val s = settings.value; settingsRepo.setOpenAiCompatTts(s.openAiCompatTtsBaseUrl, s.openAiCompatTtsModel, v) } }
+    fun saveOpenAiCompatTts(baseUrl: String, model: String, voice: String) {
+        viewModelScope.launch { settingsRepo.setOpenAiCompatTts(baseUrl, model, voice) }
+    }
     fun setCacheLimit(mb: Int) { viewModelScope.launch { settingsRepo.setTtsCacheLimitMb(mb) } }
     fun setFolderAutoSave(v: Boolean) { viewModelScope.launch { settingsRepo.setFolderAutoSave(v) } }
     fun setFolderPromptDismissed() { viewModelScope.launch { settingsRepo.setFolderPromptDismissed(true) } }
@@ -322,6 +322,13 @@ fun VoiceSettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewMode
     var elevenInput by remember { mutableStateOf("") }
     var openAiInput by remember { mutableStateOf("") }
     var compatInput by remember { mutableStateOf("") }
+    // Keep the OpenAI-compatible text fields local while typing. Binding them straight to DataStore-backed settings
+    // and saving on every keystroke let older settings emissions overwrite the field mid-typing (dropped/repeated letters).
+    var compatBase by remember { mutableStateOf(s.openAiCompatTtsBaseUrl) }
+    var compatModel by remember { mutableStateOf(s.openAiCompatTtsModel) }
+    var compatVoice by remember { mutableStateOf(s.openAiCompatTtsVoice) }
+    var compatDirty by remember { mutableStateOf(false) }
+    var compatSaved by remember { mutableStateOf(false) }
     fun refreshKeys() { hasEleven = vm.hasElevenLabsKey(); hasOpenAi = vm.hasOpenAiTtsKey(); hasCompat = vm.hasOpenAiCompatTtsKey() }
     LaunchedEffect(Unit) { refreshKeys(); homeVm.refresh() }
 
@@ -380,23 +387,29 @@ fun VoiceSettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewMode
             if (s.ttsProvider == "openai_compatible") {
                 SectionHeader("OpenAI-compatible TTS")
                 OutlinedTextField(
-                    value = s.openAiCompatTtsBaseUrl, onValueChange = vm::setOpenAiCompatBaseUrl,
+                    value = compatBase, onValueChange = { compatBase = it; compatDirty = true; compatSaved = false },
                     label = { Text("Base URL") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     placeholder = { Text("https://your-tts-host/v1") },
                     supportingText = { Text("Requests go to <base URL>/audio/speech. https:// works anywhere; plain http:// is only allowed for local/LAN servers.") },
                 )
                 OutlinedTextField(
-                    value = s.openAiCompatTtsModel, onValueChange = vm::setOpenAiCompatModel,
+                    value = compatModel, onValueChange = { compatModel = it; compatDirty = true; compatSaved = false },
                     label = { Text("Model") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     placeholder = { Text("tts-1") },
                     supportingText = { Text("Model name your endpoint expects (for example tts-1, kokoro, or the voice model name shown by your server).") },
                 )
                 OutlinedTextField(
-                    value = s.openAiCompatTtsVoice, onValueChange = vm::setOpenAiCompatVoice,
+                    value = compatVoice, onValueChange = { compatVoice = it; compatDirty = true; compatSaved = false },
                     label = { Text("Default voice (a character can choose its own)") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     placeholder = { Text("alloy") },
                     supportingText = { Text("Voice name or id the endpoint expects (for example alloy, af_heart, or your server's voice name).") },
                 )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    Button(onClick = { vm.saveOpenAiCompatTts(compatBase, compatModel, compatVoice); compatDirty = false; compatSaved = true }, enabled = compatDirty) {
+                        Text("Save voice settings")
+                    }
+                    if (compatSaved && !compatDirty) Text("Saved", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
                 KeyBox(
                     label = "API key (optional)", value = compatInput, onChange = { compatInput = it }, hasKey = hasCompat,
                     hint = "Only needed if your endpoint requires a Bearer token. Leave empty for local servers without authentication. Stored encrypted on this device only.",
