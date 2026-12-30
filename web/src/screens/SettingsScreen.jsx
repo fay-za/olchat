@@ -4,6 +4,7 @@ import { WEB_VERSION, PROVIDERS, providerInfo, newAiConfig } from '../lib/config
 import { normalizeServerUrl } from '../lib/api.js';
 import { formatRelative, formatDay } from '../lib/util.js';
 import { useStoreVersion } from '../lib/react.js';
+import { WEB_LANGUAGES, loadLanguageSetting, setWebLanguage } from '../lib/i18n.js';
 
 export default function SettingsScreen({ app }) {
   const version = useStoreVersion(app.store);
@@ -23,6 +24,7 @@ export default function SettingsScreen({ app }) {
   const [fetchingModels, setFetchingModels] = useState(false);
   const [formError, setFormError] = useState('');
   const [formBusy, setFormBusy] = useState(false);
+  const [lang, setLang] = useState(loadLanguageSetting);
 
   void version;
   const pending = store.dirtyCount();
@@ -255,6 +257,11 @@ export default function SettingsScreen({ app }) {
       {/* Preferences */}
       <div className="card">
         <div className="card-title">Preferences</div>
+        <Field label="Language" hint="Changes the web client language immediately. Names, chat messages and character content are not translated.">
+          <select className="input" value={lang} onChange={(e) => { setLang(e.target.value); setWebLanguage(e.target.value); }}>
+            {WEB_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+          </select>
+        </Field>
         <Field label="Theme">
           <select className="input" value={prefs.theme} onChange={(e) => updatePrefs({ ...prefs, theme: e.target.value })}>
             <option value="dark">Dark</option><option value="light">Light</option><option value="auto">Match system</option>

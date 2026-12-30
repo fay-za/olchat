@@ -33,7 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import com.olchat.app.ui.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +54,8 @@ import androidx.lifecycle.viewModelScope
 import com.olchat.app.data.mirror.MirrorManager
 import com.olchat.app.data.repository.ChatRepository
 import com.olchat.app.data.repository.PersonaRepository
+import com.olchat.app.data.repository.ReplyGenerator
+import com.olchat.app.data.settings.SettingsRepository
 import com.olchat.app.data.server.PublishingRepository
 import com.olchat.app.data.server.RemoteCharacter
 import com.olchat.app.data.server.ServerApi
@@ -66,6 +68,14 @@ import com.olchat.app.ui.components.ConfirmDialog
 import com.olchat.app.ui.components.ErrorBanner
 import com.olchat.app.ui.components.HelpLine
 import com.olchat.app.ui.components.SectionHeader
+import com.olchat.app.ui.components.SettingSwitch
+import com.olchat.app.domain.character.CharacterTranslation
+import com.olchat.app.ui.i18n.resolveLanguage
+import com.olchat.app.domain.provider.ProviderError
+import com.olchat.app.domain.provider.ProviderErrorKind
+import com.olchat.app.domain.provider.ProviderException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -215,6 +225,11 @@ data class DiscoverCharacterUi(
     val signedIn: Boolean = false,
     /** Moderators and administrators can remove public characters from the directory. */
     val canModerate: Boolean = false,
+    /** Non-English app language code characters can be translated into on copy (null when the app is in English). */
+    val translateTarget: String? = null,
+    val translateTargetName: String = "",
+    val translateOnCopy: Boolean = false,
+    val translating: Boolean = false,
 )
 
 @HiltViewModel
@@ -225,6 +240,8 @@ class DiscoverCharacterViewModel @Inject constructor(
     private val chats: ChatRepository,
     private val personas: PersonaRepository,
     private val mirror: MirrorManager,
+    private val generator: ReplyGenerator,
+    private val settingsRepo: SettingsRepository,
 ) : ViewModel() {
     val characterId: String = checkNotNull(savedStateHandle["characterId"])
     private val _ui = MutableStateFlow(DiscoverCharacterUi(signedIn = api.isSignedIn()))
@@ -241,9 +258,11 @@ class DiscoverCharacterViewModel @Inject constructor(
                 val me = if (api.isSignedIn()) runCatching { api.me() }.getOrNull() else null
                 Triple(ch, comments, me)
             }.onSuccess { (ch, comments, me) ->
+                val target = translateTarget()
                 _ui.value = _ui.value.copy(
                     character = ch, comments = comments, meId = me?.id,
                     canModerate = me?.let { it.isAdmin || it.isModerator || it.role == "admin" || it.role == "moderator" } ?: false,
+                    translateTarget = target, translateTargetName = target?.let { CharacterTranslation.languageName(it) }.orEmpty(),
                     loading = false,
                 )
                 if (ch.creatorId != null && api.isSignedIn()) {
@@ -251,6 +270,14 @@ class DiscoverCharacterViewModel @Inject constructor(
                 }
             }.onFailure { e -> _ui.value = _ui.value.copy(loading = false, error = friendly(e)) }
         }
+    }
+
+    fun setTranslateOnCopy(value: Boolean) { _ui.value = _ui.value.copy(translateOnCopy = value) }
+
+    /** Non-English app language, used to offer translating a copied character into the app's language. */
+    private suspend fun translateTarget(): String? {
+        val code = resolveLanguage(settingsRepo.current().appearance.language)
+        return code.takeIf { it != "en" }
     }
 
     private fun busy(block: suspend () -> String?) {
@@ -305,15 +332,48 @@ class DiscoverCharacterViewModel @Inject constructor(
         "Removed ${ch.name} from the server."
     }
 
+    /** Uses the configured AI provider to translate every character text field into [target], before saving locally. */
+    private suspend fun translateRemote(ch: RemoteCharacter, target: String): RemoteCharacter {
+        val source = CharacterTranslation.Source(
+            name = ch.name, tagline = ch.tagline, description = ch.description, personality = ch.personality,
+            scenarioText = ch.scenarioText, greeting = ch.greeting, exampleDialogue = ch.exampleDialogue,
+            category = ch.category, tags = ch.tags,
+        )
+        val resolved = generator.resolveForCharacter(null, settingsRepo.current())
+            ?: throw ProviderException(ProviderError(ProviderErrorKind.BAD_REQUEST, "No AI provider is set up yet. Add one in Settings → Providers to translate characters."))
+        _ui.value = _ui.value.copy(translating = true)
+        try {
+            val reply = withContext(Dispatchers.Default) {
+                generator.generateText(CharacterTranslation.prompt(source, target), resolved, maxTokens = minOf(2400, resolved.settings.maxTokens.coerceAtLeast(600)))
+            }
+            if (reply.isBlank()) throw ProviderException(ProviderError(ProviderErrorKind.UNKNOWN, "The model returned an empty translation. Try again."))
+            val t = CharacterTranslation.parse(reply, source)
+            return ch.copy(
+                name = t.name, tagline = t.tagline, description = t.description, personality = t.personality,
+                scenarioText = t.scenarioText, greeting = t.greeting, exampleDialogue = t.exampleDialogue,
+                category = t.category, tags = t.tags, language = target,
+            )
+        } catch (e: ProviderException) {
+            throw e
+        } catch (e: Exception) {
+            throw ProviderException(ProviderError(ProviderErrorKind.UNKNOWN, e.message?.takeIf { it.isNotBlank() } ?: "Couldn't translate the character. Try again."))
+        } finally {
+            _ui.value = _ui.value.copy(translating = false)
+        }
+    }
+
     private suspend fun ensureLocal(): String? {
         val ch = _ui.value.character ?: return null
-        return publishing.importToLibrary(ch).id
+        val target = _ui.value.translateTarget
+        val remote = if (_ui.value.translateOnCopy && target != null) translateRemote(ch, target) else ch
+        return publishing.importToLibrary(remote).id
     }
 
     fun addToLibrary() = busy {
         val localId = ensureLocal() ?: return@busy null
         mirror.requestBackup()
-        "Added to your library as a private copy. You can edit it like any character you created."
+        if (_ui.value.translateOnCopy && _ui.value.translateTarget != null) "Translated and added to your library as a private copy. You can edit it like any character you created."
+        else "Added to your library as a private copy. You can edit it like any character you created."
     }
 
     fun chatWith(onOpenChat: (String) -> Unit) = busy {
@@ -372,10 +432,21 @@ fun DiscoverCharacterScreen(onBack: () -> Unit, onOpenCreator: (String) -> Unit,
                     }
                 }
             }
+            if (ui.translateTarget != null && ch.creatorId != ui.meId) {
+                CardBox(modifier = Modifier.padding(top = 8.dp)) {
+                    SettingSwitch(
+                        "Translate character when copying to my device",
+                        "Uses your default AI provider to translate the character into ${ui.translateTargetName} before it is saved. Names, messages and your library are not changed until you copy it.",
+                        ui.translateOnCopy,
+                        { vm.setTranslateOnCopy(it) },
+                    )
+                    if (ui.translating) { Text("Translating character…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                }
+            }
             Spacer(Modifier.height(8.dp))
-            Button(onClick = { vm.chatWith(onOpenChat) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) { Text("Chat with ${ch.name}") }
+            Button(onClick = { vm.chatWith(onOpenChat) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) { Text(if (ui.translating) "Translating…" else "Chat with ${ch.name}") }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { vm.addToLibrary() }, enabled = !ui.busy, modifier = Modifier.weight(1f)) { Text("Add to library") }
+                OutlinedButton(onClick = { vm.addToLibrary() }, enabled = !ui.busy, modifier = Modifier.weight(1f)) { Text(if (ui.translating) "Translating…" else "Add to library") }
                 OutlinedButton(onClick = { vm.toggleLike() }, enabled = !ui.busy, modifier = Modifier.weight(1f)) {
                     Icon(if (ch.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, contentDescription = if (ch.liked) "Unlike" else "Like", tint = if (ch.liked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(6.dp)); Text("${ch.likesCount}")

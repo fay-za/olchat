@@ -26,6 +26,8 @@ import com.olchat.app.domain.theme.ResolvedTextStyle
 import com.olchat.app.domain.theme.ResolvedTheme
 import com.olchat.app.domain.theme.ThemeCatalog
 import com.olchat.app.domain.theme.ThemeDerivation
+import com.olchat.app.ui.i18n.LocalStrings
+import com.olchat.app.ui.i18n.loadStrings
 
 val LocalOlTheme = staticCompositionLocalOf {
     ThemeDerivation.resolve("dark", "Dark", ThemeCatalog.builtInConfig("dark")!!)
@@ -91,6 +93,7 @@ fun OLChatTheme(appearance: AppearanceSettings, customThemes: List<ThemeEntity> 
         ThemeCatalog.resolve(themeId, customThemes.associate { it.id to (it.name to it.config) }, systemDark, dynamic)
     }
     val scheme = remember(resolved) { schemeFrom(resolved) }
+    val strings = remember(appearance.language) { loadStrings(context, appearance.language) }
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -99,7 +102,7 @@ fun OLChatTheme(appearance: AppearanceSettings, customThemes: List<ThemeEntity> 
             WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !resolved.isDark
         }
     }
-    CompositionLocalProvider(LocalOlTheme provides resolved, LocalAppearance provides appearance) {
+    CompositionLocalProvider(LocalOlTheme provides resolved, LocalAppearance provides appearance, LocalStrings provides strings) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
 }

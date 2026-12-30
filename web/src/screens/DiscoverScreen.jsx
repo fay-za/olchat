@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, Modal, Empty, ErrorBox, Loading, Banner } from '../components/ui.jsx';
 import { formatRelative } from '../lib/util.js';
 import { useStoreVersion } from '../lib/react.js';
+import { resolveAiSettings, aiConfigProblem } from '../lib/config.js';
+import { aiPayload } from '../lib/prompt.js';
+import { currentLanguageCode } from '../lib/i18n.js';
+import { characterLanguageName, characterTranslationPrompt, parseCharacterTranslation } from '../lib/characterTranslate.js';
 
 const SORTS = [
   { id: 'new', label: 'New' }, { id: 'trending', label: 'Trending' }, { id: 'featured', label: 'Featured' }, { id: 'recommended', label: 'For you' },
@@ -160,7 +164,7 @@ export default function DiscoverScreen({ app }) {
 }
 
 function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCreator, onOpenChat, onDeleted, onNeedCharacters }) {
-  const { store, client, me, notify } = app;
+  const { store, client, me, notify, aiState } = app;
   useStoreVersion(store);
   const [detail, setDetail] = useState(remote);
   const [comments, setComments] = useState([]);
@@ -171,6 +175,9 @@ function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCrea
   const [busy, setBusy] = useState(false);
   const [liking, setLiking] = useState(false);
   const [notice, setNotice] = useState('');
+  const [translateOnCopy, setTranslateOnCopy] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const targetLang = currentLanguageCode();
 
   useEffect(() => {
     let alive = true;
@@ -203,17 +210,39 @@ function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCrea
     finally { setLiking(false); }
   };
 
-  const importCopy = () => {
-    const local = store.importRemoteCharacter(detail);
-    setNotice(existing ? `“${local.name}” is already in your library — using that local copy.` : `Saved “${local.name}” to your library.`);
-    return local;
+  const translatedDetail = async () => {
+    if (!translateOnCopy || targetLang === 'en') return detail;
+    const cfg = resolveAiSettings(aiState, null, null);
+    const problem = aiConfigProblem(cfg);
+    if (problem) throw new Error(problem);
+    setTranslating(true);
+    try {
+      const res = await client.chatStream(aiPayload(cfg, characterTranslationPrompt(detail, targetLang), {
+        maxTokens: Math.min(2400, Math.max(600, Number(cfg.maxTokens) || 1024)), temperature: 0.2,
+      }), {});
+      const text = res?.text || '';
+      if (!text.trim()) throw new Error('The model returned an empty translation. Try again.');
+      return parseCharacterTranslation(text, detail, targetLang);
+    } catch (e) {
+      throw new Error(e.message || 'Could not translate the character. Try again.');
+    } finally { setTranslating(false); }
   };
 
-  const startChat = () => {
-    setBusy(true);
+  const importCopy = async () => {
+    setBusy(true); setError('');
     try {
-      const local = existing || store.importRemoteCharacter(detail);
-      notify(existing ? `Opening your chat with ${local.name}.` : `Imported “${local.name}” into your library.`, 'ok');
+      const local = store.importRemoteCharacter(await translatedDetail());
+      setNotice(existing ? `“${local.name}” is already in your library — using that local copy.`
+        : translateOnCopy && targetLang !== 'en' ? `Translated and saved “${local.name}” to your library.` : `Saved “${local.name}” to your library.`);
+    } catch (e) { setError(e.message || 'Could not import.'); }
+    finally { setBusy(false); }
+  };
+
+  const startChat = async () => {
+    setBusy(true); setError('');
+    try {
+      const local = existing || store.importRemoteCharacter(await translatedDetail());
+      notify(existing ? `Opening your chat with ${local.name}.` : translateOnCopy && targetLang !== 'en' ? `Translated and imported “${local.name}” into your library.` : `Imported “${local.name}” into your library.`, 'ok');
       onOpenChat(local);
     } catch (e) { setError(e.message || 'Could not import.'); }
     finally { setBusy(false); }
@@ -278,9 +307,20 @@ function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCrea
       {detail.creatorId && detail.creatorId === me?.id ? (
         <div className="small muted mb">This is your published copy. Chat and Save to library use your local character, not a duplicate.</div>
       ) : null}
+      {targetLang !== 'en' && !isOwnCharacter ? (
+        <label className="row mb" style={{ gap: 8, alignItems: 'flex-start' }}>
+          <input type="checkbox" checked={translateOnCopy} onChange={(e) => setTranslateOnCopy(e.target.checked)} disabled={busy || !!existing} />
+          <span>
+            <strong>Translate character when copying to my device</strong>
+            <div className="tiny muted">
+              Uses your default AI provider to translate the character into {characterLanguageName(targetLang)} before it is saved. Your library and the public character are not changed until you copy it.
+            </div>
+          </span>
+        </label>
+      ) : null}
       <div className="row wrap">
-        <button className="btn primary" onClick={startChat} disabled={busy}>{busy ? 'Opening…' : 'Chat'}</button>
-        <button className="btn" onClick={importCopy} disabled={!!existing}>{existing ? 'Saved in library' : 'Save to library'}</button>
+        <button className="btn primary" onClick={startChat} disabled={busy}>{translating ? 'Translating…' : busy ? 'Opening…' : 'Chat'}</button>
+        <button className="btn" onClick={importCopy} disabled={!!existing || busy}>{existing ? 'Saved in library' : translating ? 'Translating…' : 'Save to library'}</button>
         <button className="btn" onClick={toggleLike} disabled={liking}>{detail.liked ? '♥ Liked' : '♡ Like'}{typeof detail.likesCount === 'number' ? ` · ${detail.likesCount}` : ''}</button>
         {isStaff ? (
           <button className="btn danger" onClick={deleteFromServer} disabled={busy}>

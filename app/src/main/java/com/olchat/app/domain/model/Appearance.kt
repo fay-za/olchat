@@ -101,6 +101,8 @@ data class ThemeConfig(
 @Serializable
 data class AppearanceSettings(
     val themeId: String = "dark",
+    /** "system" follows the device language, otherwise one of en/ru/uk/es/fr. */
+    val language: String = "system",
     val dynamicColor: Boolean = false,
     val bubbleCornerRadiusDp: Float = 18f,
     val bubbleOpacity: Float = 1f,

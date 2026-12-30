@@ -32,7 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
+import com.olchat.app.ui.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -115,6 +115,7 @@ class AppearanceViewModel @Inject constructor(
         viewModelScope.launch { settingsRepo.updateAppearance(transform); mirror.requestBackup() }
     }
     fun applyTheme(id: String) = updateAppearance { it.copy(themeId = id) }
+    fun applyLanguage(id: String) = updateAppearance { it.copy(language = id) }
     fun deleteTheme(id: String) {
         viewModelScope.launch {
             themes.delete(id)
@@ -262,6 +263,14 @@ fun AppearanceScreen(
                 "Material You dynamic colour", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Derive accent, surfaces and bubbles from your wallpaper (Android 12+)." else "Needs Android 12 or newer — not available on this device.",
                 appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, { v -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) vm.updateAppearance { it.copy(dynamicColor = v) } },
             )
+
+            SectionHeader("Language")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.olchat.app.ui.i18n.LANGUAGE_OPTIONS.forEach { (id, label) ->
+                    Pill(label, selected = appearance.language == id) { vm.applyLanguage(id) }
+                }
+            }
+            HelpLine("Changes the app language immediately. Names, chat messages and character content are not translated.")
 
             SectionHeader("Custom themes")
             if (custom.isEmpty()) HelpLine("No custom themes yet. Create one to change colours beyond the presets, or import a theme JSON file.")
