@@ -13,12 +13,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +38,8 @@ import com.olchat.app.data.mirror.RestoreMode
 import com.olchat.app.data.mirror.RestoreOffer
 import com.olchat.app.data.repository.ThemeRepository
 import com.olchat.app.data.server.SyncRepository
+import com.olchat.app.data.update.InstallOutcome
+import com.olchat.app.data.update.UpdateDownloadState
 import com.olchat.app.data.update.UpdateRepository
 import com.olchat.app.domain.update.UpdateInfo
 import com.olchat.app.data.settings.AppSettings
@@ -73,6 +79,8 @@ class StartupViewModel @Inject constructor(
     val message: StateFlow<String?> = _message.asStateFlow()
     private val _update = MutableStateFlow<UpdateInfo?>(null)
     val update: StateFlow<UpdateInfo?> = _update.asStateFlow()
+    /** Progress of the in-app APK download/install (shared singleton with Settings → Updates). */
+    val download: StateFlow<UpdateDownloadState> = updateRepo.download
 
     init {
         viewModelScope.launch { checkLaunchRestore() }
@@ -81,16 +89,25 @@ class StartupViewModel @Inject constructor(
         viewModelScope.launch { checkForUpdate() }
     }
 
-    /** Checks GitHub for a newer release; shows the notice unless the user already dismissed this exact version. */
+    /** Checks GitHub for a newer release; while the installed version is outdated this prompts on every app start. */
     private suspend fun checkForUpdate() {
         val info = runCatching { updateRepo.check() }.getOrNull() ?: return
-        if (info.latestTag != settingsRepo.current().updateNoticeDismissedVersion) _update.value = info
+        updateRepo.resetDownload()
+        _update.value = info
     }
 
-    fun dismissUpdate() {
-        val tag = _update.value?.latestTag ?: return
-        _update.value = null
-        viewModelScope.launch { settingsRepo.setUpdateNoticeDismissedVersion(tag) }
+    /** "Later": hides the prompt for this session (it appears again on the next launch while still outdated). */
+    fun dismissUpdate() { _update.value = null }
+
+    fun downloadUpdate() {
+        val info = _update.value ?: return
+        viewModelScope.launch { updateRepo.downloadApk(info) }
+    }
+
+    /** Opens the package installer for the downloaded APK (or the unknown-sources permission screen first). */
+    fun installUpdate(context: Context): InstallOutcome {
+        val ready = updateRepo.download.value as? UpdateDownloadState.Ready ?: return InstallOutcome.Failed
+        return updateRepo.installApk(context, ready.file)
     }
 
     private suspend fun checkLaunchRestore() {
@@ -171,26 +188,66 @@ fun openRelease(context: Context, url: String) {
 }
 
 /**
- * Home banner shown when a newer OLChat release exists on GitHub: names the version and links to the release
- * page. "Not now" hides it for that version; the next release shows it again.
+ * Startup update prompt: while the installed app is outdated this asks whether to update, downloads the release
+ * APK in-app and opens Android's package installer (same flow is available under Settings → Updates).
  */
 @Composable
-fun UpdateBanner(vm: StartupViewModel) {
+private fun UpdateDialog(vm: StartupViewModel) {
     val info by vm.update.collectAsState()
+    val download by vm.download.collectAsState()
     val current = info ?: return
     val context = LocalContext.current
-    CardBox(modifier = Modifier.padding(bottom = 8.dp)) {
-        Text("Update available: OLChat ${current.latestVersion}", style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-        Text(
-            "You have ${current.currentVersion}. Download the new APK from its GitHub release page." + if (current.notes.isNotBlank()) " ${current.notes}" else "",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.Button(onClick = { openRelease(context, current.url) }) { Text("View release") }
-            TextButton(onClick = vm::dismissUpdate) { Text("Not now") }
-        }
-    }
+    var permissionHint by remember(current.latestTag) { mutableStateOf(false) }
+    val downloading = download as? UpdateDownloadState.Downloading
+    val ready = (download as? UpdateDownloadState.Ready)?.takeIf { it.version == current.latestVersion }
+    val failed = download as? UpdateDownloadState.Failed
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    AlertDialog(
+        onDismissRequest = vm::dismissUpdate,
+        title = { Text("Update available: OLChat ${current.latestVersion}") },
+        text = {
+            Column {
+                Text("You have OLChat ${current.currentVersion}. Do you want to update to ${current.latestVersion} now?")
+                if (current.notes.isNotBlank()) {
+                    Text(current.notes, style = MaterialTheme.typography.bodySmall, color = secondary, modifier = Modifier.padding(top = 6.dp))
+                }
+                if (current.apkUrl == null) {
+                    Text(
+                        "This release has no APK file attached, so the browser must open its release page.",
+                        style = MaterialTheme.typography.bodySmall, color = secondary, modifier = Modifier.padding(top = 8.dp),
+                    )
+                } else {
+                    when {
+                        downloading != null -> {
+                            Text(
+                                "Downloading the update…" + (downloading.progress?.let { " ${(it * 100).toInt()}%" } ?: ""),
+                                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp),
+                            )
+                            if (downloading.progress != null) LinearProgressIndicator(progress = { downloading.progress }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                            else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                        }
+                        ready != null -> Text(
+                            if (permissionHint) "Allow installs from OLChat in the settings screen that just opened, then tap “Install update” again."
+                            else "Downloaded and verified. Tap “Install update” to open the Android package installer.",
+                            style = MaterialTheme.typography.bodySmall, color = if (permissionHint) MaterialTheme.colorScheme.error else secondary,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                        failed != null -> Text(failed.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 10.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                current.apkUrl == null -> TextButton(onClick = { openRelease(context, current.url); vm.dismissUpdate() }) { Text("View release") }
+                downloading != null -> TextButton(onClick = {}, enabled = false) { Text("Downloading…") }
+                ready != null -> Button(onClick = { permissionHint = vm.installUpdate(context) == InstallOutcome.NeedsPermission }) { Text("Install update") }
+                failed != null -> Button(onClick = { permissionHint = false; vm.downloadUpdate() }) { Text("Retry download") }
+                else -> Button(onClick = { permissionHint = false; vm.downloadUpdate() }) { Text("Download & install") }
+            }
+        },
+        dismissButton = { TextButton(onClick = vm::dismissUpdate) { Text(if (downloading != null) "Hide" else "Later") } },
+    )
 }
 
 @Composable
@@ -234,4 +291,5 @@ fun StartupDialogs(vm: StartupViewModel) {
             confirmButton = { TextButton(onClick = vm::clearMessage) { Text("OK") } },
         )
     }
+    UpdateDialog(vm)
 }

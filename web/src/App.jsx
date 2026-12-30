@@ -66,6 +66,8 @@ export default function App() {
         store.reset(me.id);
       }
       setReady(true);
+      // Refresh the stored user object so moderator/admin role flags are current without signing in again.
+      client.refreshMe();
       await store.sync(client, { silent: true });
     })();
     return () => { alive = false; };

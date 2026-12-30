@@ -56,7 +56,11 @@ export async function buildApp({ config, repository, logger = false }) {
   });
 
   // ---------- helpers ----------
-  const publicUser = (u) => ({ id: u.id, username: u.username, email: u.email ?? null, isAdmin: !!u.isAdmin, createdAt: u.createdAt });
+  const userRole = (u) => (u.isAdmin ? 'admin' : (u.isModerator ? 'moderator' : 'user'));
+  const publicUser = (u) => ({
+    id: u.id, username: u.username, email: u.email ?? null, isAdmin: !!u.isAdmin, isModerator: !!u.isModerator,
+    role: userRole(u), createdAt: u.createdAt,
+  });
 
   function bearer(req) {
     const h = req.headers.authorization || '';
@@ -81,6 +85,10 @@ export async function buildApp({ config, repository, logger = false }) {
   const adminOnly = async (req) => {
     await auth(req);
     if (!req.user.isAdmin) throw forbidden('Administrator access is required.');
+  };
+  const staffOnly = async (req) => {
+    await auth(req);
+    if (!req.user.isAdmin && !req.user.isModerator) throw forbidden('Moderator or administrator access is required.');
   };
   const authLimit = { config: { rateLimit: { max: config.rateLimit.authMax, timeWindow: '1 minute' } } };
 
@@ -321,7 +329,7 @@ export async function buildApp({ config, repository, logger = false }) {
     rDelete('/comments/:id', { preHandler: auth }, async (req, reply) => {
       const c = await repository.getComment(req.params.id);
       if (!c || c.deleted) throw notFound('Comment not found.');
-      if (c.userId !== req.user.id && !req.user.isAdmin) throw forbidden('You can only delete your own comments.');
+      if (c.userId !== req.user.id && !req.user.isAdmin && !req.user.isModerator) throw forbidden('You can only delete your own comments.');
       await repository.softDeleteComment(c.id, nowMs());
       return reply.code(204).send();
     });
@@ -704,20 +712,22 @@ export async function buildApp({ config, repository, logger = false }) {
       if (disabled) await repository.revokeAllRefreshTokens(u.id, nowMs());
       return reply.code(204).send();
     }, { schema: { tags: ['admin'], summary: 'Disable or re-enable a user' } });
-    rDelete('/admin/characters/:id', { preHandler: adminOnly }, async (req, reply) => {
+    rDelete('/admin/characters/:id', { preHandler: staffOnly }, async (req, reply) => {
       const c = await repository.getCharacter(req.params.id);
       if (!c) throw notFound('Character not found.');
+      // Moderators may remove public characters from the directory; administrators may remove any character.
+      if (!req.user.isAdmin && c.visibility !== 'public') throw forbidden('Moderators can only remove public characters.');
       const now = nowMs();
       await repository.softDeleteCharacter(c.id, now);
       if (c.ownerId) await repository.addTombstone(c.ownerId, 'characters', c.id, now);
       return reply.code(204).send();
-    }, { schema: { tags: ['admin'], summary: 'Delete any character' } });
-    rDelete('/admin/comments/:id', { preHandler: adminOnly }, async (req, reply) => {
+    }, { schema: { tags: ['admin'], summary: 'Delete a character (administrators: any; moderators: public characters)' } });
+    rDelete('/admin/comments/:id', { preHandler: staffOnly }, async (req, reply) => {
       const c = await repository.getComment(req.params.id);
       if (!c || c.deleted) throw notFound('Comment not found.');
       await repository.softDeleteComment(c.id, nowMs());
       return reply.code(204).send();
-    }, { schema: { tags: ['admin'], summary: 'Delete any comment' } });
+    }, { schema: { tags: ['admin'], summary: 'Delete any comment (administrators and moderators)' } });
     // ================= AI PROXY (web client) =================
     // The browser sends the user's own provider settings + key with every call. The key is used only for that
     // request (forwarded to the provider), never stored or logged by the server.

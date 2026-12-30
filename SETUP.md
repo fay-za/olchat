@@ -240,7 +240,23 @@ public servers).
    are additive, so old data keeps working. **Backups**: `mysqldump --single-transaction olchat > olchat-$(date +%F).sql`
    on a schedule; no user files live on disk.
 
-9. **Point the app at it**: Settings → Server and sync → Server address
+9. **Moderator accounts**: to give someone moderator rights (they can remove public characters and comments from
+   the server, from Discover in the Android app and on the web; they cannot disable users), run on the server after
+   applying migrations (`003_moderator.sql` adds the column):
+
+   ```bash
+   set -a; . /etc/olchat/olchat-api.env; set +a
+   mysql -h "$MYSQL_HOST" -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" \
+     -e "UPDATE users SET is_moderator = 1 WHERE username = 'THEIR_USERNAME';"
+   mysql -h "$MYSQL_HOST" -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" \
+     -e "SELECT username, is_admin, is_moderator FROM users WHERE username = 'THEIR_USERNAME';"
+   ```
+
+   Revoke with `SET is_moderator = 0`. No service restart is needed; the role is read from the database on every
+   request (the web client refreshes it on reload, the Android app when Account or a character page opens). An
+   administrator (`is_admin = 1`) can do everything a moderator can plus disable accounts.
+
+10. **Point the app at it**: Settings → Server and sync → Server address
    `https://YOUR-DOMAIN/olchat-api` → Save → Test connection → Account → sign in. The default server is
    `https://spacegd.online/olchat-api`.
 
@@ -319,6 +335,8 @@ not updated after sharing; leaving a shared group is API-only for now (the owner
 | Sync reports conflicts or refused items | Both sides changed the same item; the newest edit wins and the other version is re-synced. Items "refused" usually belong to another account or a deleted chat — nothing is lost locally. |
 | Registration says an invite code is required | That server has `REGISTRATION_INVITE_CODE` set; ask the server owner for the code, or leave it empty if you run the server. |
 | Can't like/comment/follow/publish | Those need an account: Settings → Account → sign in. Browsing Discover works without an account. |
+| A moderator doesn't see the "Remove from server" button | Update the server (migration `003_moderator.sql`, `npm run migrate`, restart), set `is_moderator = 1` for that account (see step 9), then reload the web page or reopen the character in the Android app (Account settings shows a "Moderator" badge when the role is active). |
+| In-app update can't open the installer | On first use Android asks you to allow "Install unknown apps" for OLChat: tap the prompt, enable the switch on the settings screen that opens, go back and tap "Install update" again. Updates are only offered when the installed version is older than the latest GitHub release and the APK is signed with the same release key. |
 | Group chat answers from the wrong character | Write `@Name` (the character's name) in your message to pick who answers next; otherwise the characters take turns in order. |
 | Voice call does not hear me | Check that microphone permission is allowed (tap the mic button to be asked again), that no other app is using the mic, and that an Android speech-recognition service is enabled under Settings → System → Languages & input → On-device/voice input. You can always type in the call screen. |
 | Friend invite says "You can only invite your friends" | Friendships must be mutual first: Settings → Friends → add each other, then invite again from the group chat menu. |

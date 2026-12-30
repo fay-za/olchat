@@ -229,6 +229,10 @@ fun AccountScreen(onBack: () -> Unit, vm: AccountViewModel = hiltViewModel()) {
                     Text(ui.user?.username ?: s.serverUsername, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(s.serverUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ui.user?.email?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    val role = ui.user?.role.orEmpty()
+                    if (role == "admin" || role == "moderator") {
+                        Text(if (role == "admin") "Administrator" else "Moderator", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = vm::syncNow, enabled = !ui.syncing && !ui.busy) { Text(if (ui.syncing) "Syncing…" else "Sync now") }

@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -123,13 +124,19 @@ fun HomeScreen(
     // Tab order: Characters (0), Favorites (1), Discover (2, default page).
     var tab by rememberSaveable { mutableIntStateOf(2) }
     Column(Modifier.fillMaxSize()) {
-        if (banner != null) Box(Modifier.padding(horizontal = 16.dp)) { banner() }
-        TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 8.dp)) {
-            listOf("Characters", "Favorites", "Discover").forEachIndexed { i, title ->
-                Tab(
-                    selected = tab == i, onClick = { tab = i },
-                    text = { Text(title, fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Normal) },
-                )
+        // The top bar (status bar strip, banners and the page-selector tabs) shares one surface colour so it reads as a
+        // single header above the page content.
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Column {
+                if (banner != null) Box(Modifier.padding(horizontal = 16.dp)) { banner() }
+                TabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(top = 8.dp)) {
+                    listOf("Characters", "Favorites", "Discover").forEachIndexed { i, title ->
+                        Tab(
+                            selected = tab == i, onClick = { tab = i },
+                            text = { Text(title, fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Normal) },
+                        )
+                    }
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {

@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -17,7 +16,6 @@ import androidx.navigation.compose.rememberNavController
 import com.olchat.app.ui.FolderReminderBanner
 import com.olchat.app.ui.StartupDialogs
 import com.olchat.app.ui.StartupViewModel
-import com.olchat.app.ui.UpdateBanner
 import com.olchat.app.ui.navigation.OLChatBottomBar
 import com.olchat.app.ui.navigation.OLChatNavHost
 import com.olchat.app.ui.navigation.shouldShowBottomBar
@@ -41,7 +39,7 @@ class MainActivity : ComponentActivity() {
                     containerColor = MaterialTheme.colorScheme.background,
                     bottomBar = { if (showBottom) OLChatBottomBar(nav) },
                 ) { padding ->
-                    OLChatNavHost(nav, Modifier.padding(padding), homeBanner = { Column { FolderReminderBanner(startup); UpdateBanner(startup) } })
+                    OLChatNavHost(nav, Modifier.padding(padding), homeBanner = { FolderReminderBanner(startup) })
                 }
                 StartupDialogs(startup)
             }

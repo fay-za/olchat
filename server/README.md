@@ -41,6 +41,12 @@ systemctl enable --now olchat-api
   public characters/comments). There is no admin web UI.
 - Registration can be closed (`REGISTRATION_ENABLED=false`) or gated by a shared invite code
   (`REGISTRATION_INVITE_CODE`).
+- Account roles (`users.is_admin`, `users.is_moderator` added by migration `003_moderator.sql`): administrators can
+  disable accounts and delete any character/comment; moderators can delete public characters and any comment
+  (`DELETE /admin/characters/:id` only for `visibility = 'public'`, `DELETE /admin/comments/:id`, and staff may delete
+  other users' comments through `DELETE /comments/:id`). Public user objects expose `isAdmin`, `isModerator` and
+  `role` (`admin` | `moderator` | `user`). Grant on the server:
+  `UPDATE users SET is_moderator = 1 WHERE username = 'name';` (no restart needed).
 - Refresh tokens are random opaque strings stored only as SHA-256 hashes; they rotate on every refresh and
   reuse revokes the whole token family. Use `openssl rand -hex 48` for both JWT secrets.
 
@@ -59,7 +65,7 @@ systemctl enable --now olchat-api
 | Friends | `GET /friends`, `GET /users/search?q=`, `POST /friends/requests` (`{username}`; auto-accepts if they already asked you), `POST /friends/requests/:id/accept`, `POST /friends/requests/:id/decline` (recipient declines, sender cancels), `DELETE /friends/:userId` |
 | Shared groups | `POST /groups` (`{id?, name, characters:[{id?, name, description, personality, pronouns, greeting}]}`; idempotent for members), `GET /groups`, `GET/PATCH /groups/:id`, `DELETE /groups/:id/members/me`, `GET/POST /groups/:id/messages` (`?since=<seq>` polling; message ids are client UUIDs and idempotent), `GET /groups/invites`, `POST /groups/:id/invites` (`{userId}`, mutual friends only), `POST /groups/invites/:id/accept`, `POST /groups/invites/:id/decline`, `DELETE /groups/invites/:id` |
 | AI proxy (web) | `POST /ai/chat` (SSE stream from the user's provider), `POST /ai/models` (`{provider, apiKey?, baseUrl?}` → `{items:[id...]}`); auth required; the key is forwarded for that one request and never stored or logged |
-| Admin | `POST /admin/users/:id/disable`, `DELETE /admin/characters/:id`, `DELETE /admin/comments/:id` |
+| Admin | `POST /admin/users/:id/disable` (admin only), `DELETE /admin/characters/:id` (admin: any; moderator: public only), `DELETE /admin/comments/:id` (admin or moderator) |
 
 ### Sync model
 

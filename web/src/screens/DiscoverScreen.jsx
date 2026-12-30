@@ -144,6 +144,11 @@ export default function DiscoverScreen({ app }) {
           onClose={() => setSelected(null)}
           onOpenCreator={(id) => { setSelected(null); setCreatorId(id); }}
           onOpenChat={(local) => { setSelected(null); setCreatorId(null); openChatWithCharacter(local.id); }}
+          onDeleted={(id) => {
+            setResults((cur) => cur.filter((c) => c.id !== id));
+            setFeed((cur) => (cur ? Object.fromEntries(Object.entries(cur).map(([k, v]) => [k, Array.isArray(v) ? v.filter((c) => c.id !== id) : v])) : cur));
+            setSelected(null); setCreatorId(null);
+          }}
           onNeedCharacters={() => { setSelected(null); goTab('characters'); }} />
       ) : null}
       {creatorId ? (
@@ -154,7 +159,7 @@ export default function DiscoverScreen({ app }) {
   );
 }
 
-function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCreator, onOpenChat, onNeedCharacters }) {
+function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCreator, onOpenChat, onDeleted, onNeedCharacters }) {
   const { store, client, me, notify } = app;
   useStoreVersion(store);
   const [detail, setDetail] = useState(remote);
@@ -214,6 +219,24 @@ function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCrea
     finally { setBusy(false); }
   };
 
+  const isStaff = !!(me && (me.isAdmin || me.isModerator || me.role === 'admin' || me.role === 'moderator'));
+  const isOwnCharacter = !!(detail.creatorId && me && detail.creatorId === me.id);
+
+  const deleteFromServer = async () => {
+    if (!window.confirm(isOwnCharacter
+      ? `Remove the public copy of “${detail.name}” from the server? Your local character stays in your library.`
+      : `Delete “${detail.name}” from the public directory on the server? The author's copies on their devices are not touched.`)) return;
+    setBusy(true); setError('');
+    try {
+      await client.adminDeleteCharacter(detail.id);
+      if (existing) store.updateCharacter(existing.id, { serverId: null });
+      if (isOwnCharacter && existing) notify(`Removed “${detail.name}” from the server. Your local character stays in your library.`, 'ok');
+      else notify(`“${detail.name}” was removed from the server directory.`, 'ok');
+      onDeleted?.(detail.id);
+    } catch (e) { setError(e.message || 'Could not remove the character.'); }
+    finally { setBusy(false); }
+  };
+
   const postComment = async () => {
     const body = commentText.trim();
     if (!body || posting) return;
@@ -259,7 +282,13 @@ function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCrea
         <button className="btn primary" onClick={startChat} disabled={busy}>{busy ? 'Opening…' : 'Chat'}</button>
         <button className="btn" onClick={importCopy} disabled={!!existing}>{existing ? 'Saved in library' : 'Save to library'}</button>
         <button className="btn" onClick={toggleLike} disabled={liking}>{detail.liked ? '♥ Liked' : '♡ Like'}{typeof detail.likesCount === 'number' ? ` · ${detail.likesCount}` : ''}</button>
+        {isStaff ? (
+          <button className="btn danger" onClick={deleteFromServer} disabled={busy}>
+            {busy ? 'Removing…' : (isOwnCharacter ? 'Unpublish from server' : 'Remove from server (moderator)')}
+          </button>
+        ) : null}
       </div>
+      {isStaff ? <div className="small muted mt">{isOwnCharacter ? 'This is your published character: removing it deletes the public copy on the server; your local character stays.' : 'Moderator tools: removing a character deletes its public copy on the server and hides it from Discover for everyone.'}</div> : null}
 
       {(detail.tags || []).length ? <div className="chips mt">{(detail.tags || []).map((t) => <span className="badge accent" key={t}>{t}</span>)}</div> : null}
 
@@ -282,7 +311,7 @@ function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCrea
             <div className="prompt-note mt" key={c.id}>
               <div className="row between">
                 <span className="small"><strong>{c.username || 'user'}</strong> <span className="tiny muted">{formatRelative(c.createdAt)}</span></span>
-                {(c.userId === me?.id || me?.isAdmin) ? <button className="mini-btn danger" onClick={() => deleteComment(c.id)}>Delete</button> : null}
+                {(c.userId === me?.id || isStaff) ? <button className="mini-btn danger" onClick={() => deleteComment(c.id)}>Delete</button> : null}
               </div>
               <div className="small pre-wrap mt">{c.body}</div>
             </div>

@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app updates: hand a downloaded OLChat APK to the system package installer (user must allow unknown apps). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Hands-free voice calls: speech recognition (the mic is only used while a call is active and unmuted). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <queries>

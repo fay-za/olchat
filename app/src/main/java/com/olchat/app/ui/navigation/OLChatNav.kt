@@ -1,7 +1,9 @@
 package com.olchat.app.ui.navigation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -11,6 +13,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -130,16 +133,20 @@ fun shouldShowBottomBar(nav: NavHostController): Boolean {
 fun OLChatNavHost(nav: NavHostController, modifier: Modifier = Modifier, homeBanner: (@Composable () -> Unit)? = null) {
     NavHost(navController = nav, startDestination = Routes.HOME, modifier = modifier) {
         composable(Routes.HOME) {
-            Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                HomeScreen(
-                    onOpenCharacter = { nav.navigate(Routes.character(it)) },
-                    onOpenChat = { nav.navigate(Routes.chat(it)) },
-                    onCreateCharacter = { nav.navigate(Routes.characterEdit()) },
-                    banner = homeBanner,
-                    onOpenDiscoverCharacter = { nav.navigate(Routes.discoverCharacter(it)) },
-                    onOpenCreator = { nav.navigate(Routes.creator(it)) },
-                    onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
-                )
+            Box(Modifier.fillMaxSize()) {
+                // Status-bar strip in the same colour as the Home page selector / top bar surface.
+                Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).statusBarsPadding())
+                Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    HomeScreen(
+                        onOpenCharacter = { nav.navigate(Routes.character(it)) },
+                        onOpenChat = { nav.navigate(Routes.chat(it)) },
+                        onCreateCharacter = { nav.navigate(Routes.characterEdit()) },
+                        banner = homeBanner,
+                        onOpenDiscoverCharacter = { nav.navigate(Routes.discoverCharacter(it)) },
+                        onOpenCreator = { nav.navigate(Routes.creator(it)) },
+                        onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
+                    )
+                }
             }
         }
         composable(Routes.CREATE) {

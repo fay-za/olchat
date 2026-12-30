@@ -66,7 +66,7 @@ test('every MySqlRepository query has matching placeholders and parameters', asy
 
   // users + tokens
   await repo.countUsers(); await repo.createUser({ id: uid, username: 'alice', email: null, passwordHash: 'x', createdAt: now, updatedAt: now });
-  await repo.getUserById(uid); await repo.getUserByUsername('alice'); await repo.getUserByEmail('a@b.c'); await repo.updateUser(uid, { email: 'a@b.c', isAdmin: true, disabled: false, updatedAt: now });
+  await repo.getUserById(uid); await repo.getUserByUsername('alice'); await repo.getUserByEmail('a@b.c'); await repo.updateUser(uid, { email: 'a@b.c', isAdmin: true, isModerator: true, disabled: false, updatedAt: now });
   await repo.deleteUser(uid);
   await repo.saveRefreshToken({ id: 't1', userId: uid, tokenHash: 'h', expiresAt: now, createdAt: now });
   await repo.getRefreshTokenByHash('h'); await repo.revokeRefreshToken('t1', null, now); await repo.revokeAllRefreshTokens(uid, now);

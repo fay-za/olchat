@@ -62,6 +62,7 @@ import com.olchat.app.data.server.ServerException
 import com.olchat.app.data.server.ServerUser
 import com.olchat.app.ui.components.BackTopBar
 import com.olchat.app.ui.components.CardBox
+import com.olchat.app.ui.components.ConfirmDialog
 import com.olchat.app.ui.components.ErrorBanner
 import com.olchat.app.ui.components.HelpLine
 import com.olchat.app.ui.components.SectionHeader
@@ -212,6 +213,8 @@ data class DiscoverCharacterUi(
     val error: String? = null,
     val info: String? = null,
     val signedIn: Boolean = false,
+    /** Moderators and administrators can remove public characters from the directory. */
+    val canModerate: Boolean = false,
 )
 
 @HiltViewModel
@@ -238,7 +241,11 @@ class DiscoverCharacterViewModel @Inject constructor(
                 val me = if (api.isSignedIn()) runCatching { api.me() }.getOrNull() else null
                 Triple(ch, comments, me)
             }.onSuccess { (ch, comments, me) ->
-                _ui.value = _ui.value.copy(character = ch, comments = comments, meId = me?.id, loading = false)
+                _ui.value = _ui.value.copy(
+                    character = ch, comments = comments, meId = me?.id,
+                    canModerate = me?.let { it.isAdmin || it.isModerator || it.role == "admin" || it.role == "moderator" } ?: false,
+                    loading = false,
+                )
                 if (ch.creatorId != null && api.isSignedIn()) {
                     runCatching { api.creator(ch.creatorId!!) }.onSuccess { u -> _ui.value = _ui.value.copy(following = u.isFollowing) }
                 }
@@ -290,6 +297,14 @@ class DiscoverCharacterViewModel @Inject constructor(
         null
     }
 
+    /** Moderator/admin action: removes the public character from the server directory, then leaves the page. */
+    fun deleteFromServer(onDeleted: () -> Unit) = busy {
+        val ch = _ui.value.character ?: return@busy null
+        api.adminDeleteCharacter(ch.id)
+        onDeleted()
+        "Removed ${ch.name} from the server."
+    }
+
     private suspend fun ensureLocal(): String? {
         val ch = _ui.value.character ?: return null
         return publishing.importToLibrary(ch).id
@@ -328,6 +343,17 @@ fun DiscoverCharacterScreen(onBack: () -> Unit, onOpenCreator: (String) -> Unit,
             }
             return@Scaffold
         }
+        var confirmModDelete by remember(ch.id) { mutableStateOf(false) }
+        if (confirmModDelete) {
+            ConfirmDialog(
+                title = "Remove from server",
+                text = "Delete “${ch.name}” from the public directory on the server? The author's copies on their devices are not touched.",
+                confirmLabel = "Remove",
+                destructive = true,
+                onConfirm = { vm.deleteFromServer(onBack) },
+                onDismiss = { confirmModDelete = false },
+            )
+        }
         Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             ui.error?.let { ErrorBanner(it, Modifier.padding(vertical = 6.dp)) }
             ui.info?.let { CardBox(modifier = Modifier.padding(vertical = 6.dp)) { Text(it, style = MaterialTheme.typography.bodyMedium) } }
@@ -360,6 +386,12 @@ fun DiscoverCharacterScreen(onBack: () -> Unit, onOpenCreator: (String) -> Unit,
                     Text(if (ui.following) "Following ${ch.creatorName} — tap to unfollow" else "Follow ${ch.creatorName}")
                 }
             }
+            if (ui.canModerate) {
+                OutlinedButton(onClick = { confirmModDelete = true }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    Text(if (ch.creatorId == ui.meId) "Unpublish from server (your character)" else "Remove from server (moderator)", color = MaterialTheme.colorScheme.error)
+                }
+                HelpLine("Moderator tools: removing a character deletes its public copy on the server. It disappears from Discover for everyone.")
+            }
             HelpLine(
                 if (ch.creatorId != null && ch.creatorId == ui.meId) "This is your published character. “Chat with” and “Add to library” use your local copy in your library instead of importing a duplicate."
                 else "“Chat with” saves a private copy in your library and opens a chat. “Add to library” only saves it. The original stays linked to its creator on the server.",
@@ -382,7 +414,7 @@ fun DiscoverCharacterScreen(onBack: () -> Unit, onOpenCreator: (String) -> Unit,
                             Text(c.body, style = MaterialTheme.typography.bodyMedium)
                             Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(c.createdAt)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (c.userId.isNotBlank() && c.userId == ui.meId) {
+                        if (ui.canModerate || (c.userId.isNotBlank() && c.userId == ui.meId)) {
                             IconButton(onClick = { vm.deleteComment(c.id) }, enabled = !ui.busy) { Icon(Icons.Filled.Delete, contentDescription = "Delete comment") }
                         }
                     }

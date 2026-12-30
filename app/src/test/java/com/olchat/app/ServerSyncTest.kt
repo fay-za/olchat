@@ -212,6 +212,10 @@ class ServerApiTest {
         server.takeRequest().let { assertEquals("PUT", it.method); assertEquals("/olchat-api/characters/srv1", it.path) }
         server.enqueue(MockResponse().setResponseCode(204)); api.deleteRemoteCharacter("srv1")
         server.takeRequest().let { assertEquals("DELETE", it.method); assertEquals("/olchat-api/characters/srv1", it.path) }
+        server.enqueue(MockResponse().setResponseCode(204)); api.adminDeleteCharacter("srv2")
+        server.takeRequest().let { assertEquals("DELETE", it.method); assertEquals("/olchat-api/admin/characters/srv2", it.path); assertEquals("Bearer acc", it.getHeader("Authorization")) }
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"u1","username":"mod","isAdmin":false,"isModerator":true,"role":"moderator"}"""))
+        val mod = api.me(); assertTrue(mod.isModerator); assertFalse(mod.isAdmin); assertEquals("moderator", mod.role)
     }
 
     @Test fun invalidServerUrlIsRejected() {

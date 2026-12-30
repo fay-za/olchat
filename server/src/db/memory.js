@@ -35,7 +35,7 @@ export class MemoryRepository {
 
   // ---------- users ----------
   async countUsers() { return this.users.size; }
-  async createUser(u) { const row = { deleted: false, isAdmin: false, disabled: false, email: null, ...u }; this.users.set(row.id, row); return clone(row); }
+  async createUser(u) { const row = { deleted: false, isAdmin: false, isModerator: false, disabled: false, email: null, ...u }; this.users.set(row.id, row); return clone(row); }
   async getUserById(id) { const u = this.users.get(id); return u && !u.deleted ? clone(u) : null; }
   async getUserByUsername(username) { return clone([...this.users.values()].find((u) => !u.deleted && u.username.toLowerCase() === username.toLowerCase()) ?? null); }
   async getUserByEmail(email) { if (!email) return null; return clone([...this.users.values()].find((u) => !u.deleted && u.email && u.email.toLowerCase() === email.toLowerCase()) ?? null); }
@@ -43,6 +43,7 @@ export class MemoryRepository {
     const u = this.users.get(id); if (!u) return null;
     Object.assign(u, patch, { updatedAt: patch.updatedAt ?? this.now() });
     if ('isAdmin' in patch) u.isAdmin = !!patch.isAdmin;
+    if ('isModerator' in patch) u.isModerator = !!patch.isModerator;
     if ('disabled' in patch) u.disabled = !!patch.disabled;
     return clone(u);
   }

@@ -188,6 +188,44 @@ test('published characters are visible to everyone, including their author (clie
   await app.close();
 });
 
+test('moderator account type: role flags, removing public characters/comments, no user disabling', async () => {
+  const { app, repository } = await makeApp();
+  const author = await register(app);
+  const mod = await register(app);
+  const user = await register(app);
+  assert.equal(mod.user.isModerator, false); assert.equal(mod.user.role, 'user');
+  await repository.updateUser(mod.user.id, { isModerator: true, updatedAt: Date.now() });
+  const meMod = (await app.inject({ method: 'GET', url: `${BASE}/me`, headers: mod.headers })).json();
+  assert.equal(meMod.isModerator, true); assert.equal(meMod.isAdmin, false); assert.equal(meMod.role, 'moderator');
+
+  const pub = (await app.inject({ method: 'POST', url: `${BASE}/characters`, headers: author.headers, payload: characterPayload({ name: 'Public One' }) })).json();
+  const priv = (await app.inject({ method: 'POST', url: `${BASE}/characters`, headers: author.headers, payload: characterPayload({ name: 'Private One', visibility: 'private' }) })).json();
+  const c1 = (await app.inject({ method: 'POST', url: `${BASE}/characters/${pub.id}/comments`, headers: user.headers, payload: { body: 'hi' } })).json();
+  const c2 = (await app.inject({ method: 'POST', url: `${BASE}/characters/${pub.id}/comments`, headers: user.headers, payload: { body: 'spam' } })).json();
+
+  // a normal account cannot moderate
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/admin/characters/${pub.id}`, headers: user.headers })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/admin/comments/${c1.id}`, headers: user.headers })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/comments/${c1.id}`, headers: user.headers })).statusCode, 204); // own comment only
+
+  // moderator can delete a public character and others' comments, but not private characters or disable users
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/admin/comments/${c2.id}`, headers: mod.headers })).statusCode, 204);
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/admin/characters/${priv.id}`, headers: mod.headers })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'POST', url: `${BASE}/admin/users/${user.user.id}/disable`, headers: mod.headers })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/admin/characters/${pub.id}`, headers: mod.headers })).statusCode, 204);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/characters/${pub.id}` })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/characters?q=Public%20One` })).json().total, 0);
+  // owner's sync gets a tombstone for the removed public character
+  const pull = (await app.inject({ method: 'GET', url: `${BASE}/sync/pull?since=0`, headers: author.headers })).json();
+  assert.ok(pull.tombstones.some((t) => t.entityType === 'characters' && t.entityId === pub.id));
+  assert.ok(pull.characters.some((c) => c.id === priv.id)); // private local-sync row untouched
+  // admin role flag still reports 'admin' and can delete a private character
+  await repository.updateUser(author.user.id, { isAdmin: true, updatedAt: Date.now() });
+  assert.equal((await app.inject({ method: 'GET', url: `${BASE}/me`, headers: author.headers })).json().role, 'admin');
+  assert.equal((await app.inject({ method: 'DELETE', url: `${BASE}/admin/characters/${priv.id}`, headers: author.headers })).statusCode, 204);
+  await app.close();
+});
+
 test('published avatars: stored as data URL in card.avatarData, kept on edits and sync pushes', async () => {
   const { app } = await makeApp();
   const a = await register(app);

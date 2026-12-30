@@ -1,5 +1,8 @@
 package com.olchat.app.domain.update
 
+/** One downloadable file attached to a GitHub release. */
+data class ReleaseAsset(val name: String, val url: String, val sizeBytes: Long = 0)
+
 /** A newer app release found on GitHub. */
 data class UpdateInfo(
     val latestTag: String,
@@ -10,6 +13,9 @@ data class UpdateInfo(
     val title: String = "",
     /** First useful line of the release notes (never the whole changelog). */
     val notes: String = "",
+    /** Direct https URL of the release's APK asset, when one is attached (enables in-app OTA install). */
+    val apkUrl: String? = null,
+    val apkSizeBytes: Long = 0,
 )
 
 /**
@@ -52,9 +58,16 @@ object UpdateChecker {
      * Builds the update notice from a GitHub "latest release" payload. Returns null for drafts, pre-releases,
      * unparseable tags or when the installed version is already current.
      */
+    /** Picks the APK asset to download: an https URL whose file name ends in ".apk" (prefers OLChat-*.apk). */
+    fun pickApkAsset(assets: List<ReleaseAsset>): ReleaseAsset? {
+        val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) && it.url.trim().startsWith("https://") }
+        return apks.firstOrNull { it.name.startsWith("OLChat-", ignoreCase = true) } ?: apks.firstOrNull()
+    }
+
     fun fromRelease(
         tag: String?, htmlUrl: String?, title: String?, notes: String?,
         draft: Boolean, prerelease: Boolean, currentVersion: String,
+        assets: List<ReleaseAsset> = emptyList(),
     ): UpdateInfo? {
         if (draft || prerelease) return null
         val t = tag?.trim().orEmpty()
@@ -63,10 +76,12 @@ object UpdateChecker {
             .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("---") }
             .map { it.trimStart('-', '*', '•', ' ').trim() }
             .firstOrNull { it.isNotEmpty() }.orEmpty()
+        val apk = pickApkAsset(assets)
         return UpdateInfo(
             latestTag = t, latestVersion = normalizeVersion(t), currentVersion = currentVersion,
             url = htmlUrl?.trim()?.takeIf { it.startsWith("https://") } ?: releasePage(t),
             title = title.orEmpty().trim(), notes = firstLine.take(200),
+            apkUrl = apk?.url?.trim(), apkSizeBytes = apk?.sizeBytes ?: 0,
         )
     }
 }

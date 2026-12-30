@@ -245,6 +245,12 @@ class ServerApi @Inject constructor(
         }
     }
 
+    /** Moderator/admin: removes any public character from the server directory. */
+    suspend fun adminDeleteCharacter(characterId: String) {
+        requireSignIn()
+        authed { base, token -> Request.Builder().url("$base/admin/characters/${enc(characterId)}").header("Authorization", "Bearer $token").delete().build() }
+    }
+
     /** Removes the public copy; a copy that is already gone (404) counts as removed so the local state can be cleared. */
     suspend fun deleteRemoteCharacterIfExists(serverId: String) {
         try {

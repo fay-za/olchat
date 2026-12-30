@@ -160,6 +160,15 @@ export class OLChatClient {
   }
   updateProfile(patch) { return this.patch('/me', patch); }
   changePassword(currentPassword, newPassword) { return this.post('/me/password', { currentPassword, newPassword }); }
+  /** Re-reads GET /me so role flags (moderator/admin) are current without re-login. */
+  async refreshMe() {
+    if (!this.isSignedIn) return null;
+    try {
+      const user = await this.get('/me');
+      if (user?.id) this._saveSession({ ...this.session, user });
+      return user;
+    } catch { return null; }
+  }
 
   // ---------- AI proxy ----------
   async chatStream(payload, { onDelta, onEvent, signal } = {}) {
@@ -222,6 +231,8 @@ export class OLChatClient {
   listComments(id) { return this.get(`/characters/${id}/comments?limit=50`); }
   addComment(id, body) { return this.post(`/characters/${id}/comments`, { body }); }
   deleteComment(commentId) { return this.del(`/comments/${commentId}`); }
+  /** Moderator/admin: removes any public character from the server directory. */
+  adminDeleteCharacter(characterId) { return this.del(`/admin/characters/${characterId}`); }
   creator(id) { return this.get(`/users/${id}`); }
   creatorCharacters(id) { return this.get(`/users/${id}/characters?pageSize=50`); }
   follow(id) { return this.post(`/users/${id}/follow`, {}); }

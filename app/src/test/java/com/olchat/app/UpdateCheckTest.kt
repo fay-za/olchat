@@ -2,6 +2,7 @@ package com.olchat.app
 
 import com.olchat.app.data.providers.OLChatJson
 import com.olchat.app.data.update.GitHubRelease
+import com.olchat.app.domain.update.ReleaseAsset
 import com.olchat.app.domain.update.UpdateChecker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,11 +50,31 @@ class UpdateCheckTest {
         assertTrue(fallback!!.notes.length <= 200)
     }
 
-    @Test fun githubReleaseJsonDecodes() {
-        val json = """{"tag_name":"v0.12.3","html_url":"https://github.com/fay-za/olchat/releases/tag/v0.12.3","name":"OLChat 0.12.3","body":"- Fix","draft":false,"prerelease":false,"extra":{"ignored":1}}"""
+    @Test fun picksTheHttpsApkAssetFromTheRelease() {
+        val assets = listOf(
+            ReleaseAsset("OLChat-0.13.3.apk", "https://github.com/fay-za/olchat/releases/download/v0.13.3/OLChat-0.13.3.apk", 13492820),
+            ReleaseAsset("notes.txt", "https://example.com/notes.txt", 10),
+            ReleaseAsset("evil.apk", "http://insecure.example/evil.apk", 10),
+        )
+        val info = UpdateChecker.fromRelease("v0.13.3", "https://github.com/fay-za/olchat/releases/tag/v0.13.3", "OLChat 0.13.3", "- Update", draft = false, prerelease = false, currentVersion = "0.13.2", assets = assets)
+        assertEquals("https://github.com/fay-za/olchat/releases/download/v0.13.3/OLChat-0.13.3.apk", info?.apkUrl)
+        assertEquals(13492820L, info?.apkSizeBytes)
+        // no https apk asset -> browsers fallback (no in-app download URL)
+        val noApk = UpdateChecker.fromRelease("v0.13.3", null, null, null, draft = false, prerelease = false, currentVersion = "0.13.2", assets = assets.drop(1))
+        assertNull(noApk?.apkUrl)
+        // plain .apk asset names are accepted when no OLChat-*.apk is present; query-less https still required
+        val plain = UpdateChecker.fromRelease("v0.13.3", null, null, null, draft = false, prerelease = false, currentVersion = "0.13.2", assets = listOf(ReleaseAsset("release.apk", "https://example.com/release.apk")))
+        assertEquals("https://example.com/release.apk", plain?.apkUrl)
+        assertNull(UpdateChecker.pickApkAsset(emptyList()))
+    }
+
+    @Test fun githubReleaseJsonDecodesWithAssets() {
+        val json = """{"tag_name":"v0.12.3","html_url":"https://github.com/fay-za/olchat/releases/tag/v0.12.3","name":"OLChat 0.12.3","body":"- Fix","draft":false,"prerelease":false,"assets":[{"name":"OLChat-0.12.3.apk","browser_download_url":"https://github.com/fay-za/olchat/releases/download/v0.12.3/OLChat-0.12.3.apk","size":123}],"extra":{"ignored":1}}"""
         val rel = OLChatJson.decodeFromString<GitHubRelease>(json)
         assertEquals("v0.12.3", rel.tag_name); assertEquals("OLChat 0.12.3", rel.name); assertFalse(rel.draft); assertFalse(rel.prerelease)
-        val info = UpdateChecker.fromRelease(rel.tag_name, rel.html_url, rel.name, rel.body, rel.draft, rel.prerelease, "0.12.1")
+        assertEquals("OLChat-0.12.3.apk", rel.assets[0].name)
+        val info = UpdateChecker.fromRelease(rel.tag_name, rel.html_url, rel.name, rel.body, rel.draft, rel.prerelease, "0.12.1", rel.assets.map { ReleaseAsset(it.name, it.browser_download_url, it.size) })
         assertEquals("0.12.3", info?.latestVersion); assertEquals("Fix", info?.notes)
+        assertEquals("https://github.com/fay-za/olchat/releases/download/v0.12.3/OLChat-0.12.3.apk", info?.apkUrl)
     }
 }

@@ -136,8 +136,11 @@ export default function SettingsScreen({ app }) {
         <div className="row mb">
           <Avatar name={me?.username} size={44} />
           <div className="grow">
-            <strong>{me?.username}</strong>
-            <div className="tiny muted">{me?.email || 'no email set'}{me?.isAdmin ? ' · administrator' : ''}{me?.createdAt ? ` · joined ${formatDay(me.createdAt)}` : ''}</div>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <strong>{me?.username}</strong>
+              {(me?.role === 'admin' || me?.isAdmin) ? <span className="badge accent">Administrator</span> : (me?.role === 'moderator' || me?.isModerator) ? <span className="badge accent">Moderator</span> : null}
+            </div>
+            <div className="tiny muted">{me?.email || 'no email set'}{me?.createdAt ? ` · joined ${formatDay(me.createdAt)}` : ''}</div>
           </div>
           <button className="btn small" onClick={logout}>Sign out</button>
         </div>

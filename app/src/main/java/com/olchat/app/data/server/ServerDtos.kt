@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonElement
 
 @Serializable
 data class ServerUser(
-    val id: String = "", val username: String = "", val email: String? = null, val isAdmin: Boolean = false, val createdAt: Long = 0,
+    val id: String = "", val username: String = "", val email: String? = null, val isAdmin: Boolean = false, val isModerator: Boolean = false, val role: String = "", val createdAt: Long = 0,
     // present on public creator profiles
     val publicCharacters: Int = 0, val followers: Int = 0, val following: Int = 0, val isFollowing: Boolean = false, val isMe: Boolean = false, val isFriend: Boolean = false,
 )

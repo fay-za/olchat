@@ -26,7 +26,7 @@ export function createMysqlPool(dbCfg) {
 
 function mapUser(r) {
   if (!r) return null;
-  return { id: r.id, username: r.username, email: r.email ?? null, passwordHash: r.password_hash, isAdmin: bool(r.is_admin), disabled: bool(r.disabled), deleted: bool(r.deleted), createdAt: num(r.created_at), updatedAt: num(r.updated_at) };
+  return { id: r.id, username: r.username, email: r.email ?? null, passwordHash: r.password_hash, isAdmin: bool(r.is_admin), isModerator: bool(r.is_moderator), disabled: bool(r.disabled), deleted: bool(r.deleted), createdAt: num(r.created_at), updatedAt: num(r.updated_at) };
 }
 function mapCharacter(r) {
   if (!r) return null;
@@ -205,6 +205,7 @@ export class MySqlRepository {
     if ('email' in patch) { sets.push('email = ?'); params.push(patch.email ?? null); }
     if ('passwordHash' in patch) { sets.push('password_hash = ?'); params.push(patch.passwordHash); }
     if ('isAdmin' in patch) { sets.push('is_admin = ?'); params.push(patch.isAdmin ? 1 : 0); }
+    if ('isModerator' in patch) { sets.push('is_moderator = ?'); params.push(patch.isModerator ? 1 : 0); }
     if ('disabled' in patch) { sets.push('disabled = ?'); params.push(patch.disabled ? 1 : 0); }
     sets.push('updated_at = ?'); params.push(patch.updatedAt ?? Date.now());
     params.push(id);
