@@ -54,6 +54,6 @@ npm run dev       # Vite dev server; proxies /olchat-api to http://127.0.0.1:878
 ```
 
 Status: milestones 1–11 plus the 0.12.x releases (friends, shared group chats, swipe animation, update notice, publish
-recovery) are implemented on `main` (Android version 0.13.3; the web client and AI proxy shipped in 0.13.0, 0.13.1 relaxed the message format rule and improved chat auto-scroll, 0.13.2 showed your own published characters in Discover pointing to your local copy, 0.13.3 adds the moderator account type). The self-hosted server lives in
+recovery) are implemented on `main` (Android version 0.13.4; the web client and AI proxy shipped in 0.13.0, 0.13.1 relaxed the message format rule and improved chat auto-scroll, 0.13.2 showed your own published characters in Discover pointing to your local copy, 0.13.3 added the moderator account type and in-app OTA updates, 0.13.4 removes the Familiar and Cleaner built-in themes). The self-hosted server lives in
 [server/](server/README.md) (Node.js + Fastify + MySQL) and now also serves the web client and its AI proxy. OLChat is
 free: no paywalls, subscriptions, message limits, cooldowns or waiting rooms anywhere in the app, web client or server.
