@@ -63,7 +63,7 @@ fun VoiceCallOverlay(vm: ChatViewModel, characters: List<CharacterEntity>, messa
         hasMic = granted
         if (granted && call.muted) vm.toggleCallMute()
     }
-    LaunchedEffect(Unit) { if (!hasMic) permission.launch(Manifest.permission.RECORD_AUDIO) }
+    LaunchedEffect(call.active) { if (call.active && !hasMic) permission.launch(Manifest.permission.RECORD_AUDIO) }
 
     if (!call.active) return
     val lastCharacter = messages.lastOrNull { it.role == MessageRole.CHARACTER }

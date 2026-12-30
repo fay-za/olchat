@@ -179,8 +179,6 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
     var confirmDeleteMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var confirmDeleteChat by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
-    var showPlus by remember { mutableStateOf(false) }
-    var fieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(vm.draft.value)) }
 
     val speaker = characters.firstOrNull()
     val typingSpeaker by vm.typingSpeaker.collectAsState()
@@ -191,10 +189,7 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
     val chatTitle = chat?.title?.takeIf { it.isNotBlank() } ?: (characters.joinToString(" & ") { it.name }.ifBlank { "Chat" })
     val lastCharacterId = messages.lastOrNull()?.takeIf { it.role == MessageRole.CHARACTER }?.id
 
-    // Clear the input when the shared draft is emptied (e.g. right after a message is sent).
-    // The key must be the draft VALUE: keying on the StateFlow object itself would run this only once.
-    val draftText by vm.draft.collectAsState()
-    LaunchedEffect(draftText) { if (draftText.isEmpty() && fieldValue.text.isNotEmpty()) fieldValue = TextFieldValue("") }
+    val lastIsCharacter = messages.lastOrNull()?.role == MessageRole.CHARACTER
     LaunchedEffect(info) {
         val text = info ?: return@LaunchedEffect
         snackbar.showSnackbar(text)
@@ -263,70 +258,17 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
             )
         },
         bottomBar = {
-            Surface(color = Color(theme.surface).copy(alpha = 0.96f), tonalElevation = 3.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    Box {
-                        IconButton(onClick = { showPlus = true }) { Icon(Icons.Filled.Add, contentDescription = "Insert formatting") }
-                        DropdownMenu(expanded = showPlus, onDismissRequest = { showPlus = false }) {
-                            Text("Insert at cursor", style = androidx.compose.material3.MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                            Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                                OutlinedButton(onClick = {
-                                    val sel = fieldValue.selection
-                                    val text = fieldValue.text.replaceRange(sel.start, sel.end, "**")
-                                    fieldValue = TextFieldValue(text, TextRange(sel.start + 1))
-                                    vm.onDraftChange(text)
-                                    showPlus = false
-                                }) { Text("*  action  *") }
-                                Spacer(Modifier.width(8.dp))
-                                OutlinedButton(onClick = {
-                                    val sel = fieldValue.selection
-                                    val text = fieldValue.text.replaceRange(sel.start, sel.end, "\"\"")
-                                    fieldValue = TextFieldValue(text, TextRange(sel.start + 1))
-                                    vm.onDraftChange(text)
-                                    showPlus = false
-                                }) { Text("\" dialogue \"") }
-                            }
-                            Text(
-                                "Actions go in *asterisks*, spoken words in \"quotes\". You can also just type normally.",
-                                style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).width(280.dp),
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = fieldValue,
-                        onValueChange = { v -> fieldValue = v; vm.onDraftChange(v.text) },
-                        modifier = Modifier.weight(1f).heightIn(max = 140.dp),
-                        placeholder = {
-                            val lastIsCharacter = messages.lastOrNull()?.role == MessageRole.CHARACTER
-                            Text(
-                                if (fieldValue.text.isEmpty() && lastIsCharacter && !generation.isGenerating) "Tap ➤ to let $characterName continue…"
-                                else "Message $characterName…",
-                            )
-                        },
-                        maxLines = 5,
-                        shape = RoundedCornerShape(22.dp),
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = appearance.fontSizeSp.sp, color = Color(theme.textPrimary)),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                        keyboardActions = KeyboardActions(),
-                    )
-                    IconButton(
-                        onClick = { if (generation.isGenerating) vm.stop() else vm.send() },
-                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
-                    ) {
-                        val lastIsCharacter = messages.lastOrNull()?.role == MessageRole.CHARACTER
-                        if (generation.isGenerating) Icon(Icons.Filled.Stop, contentDescription = "Stop generating", tint = androidx.compose.material3.MaterialTheme.colorScheme.error)
-                        else Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            contentDescription = if (fieldValue.text.isBlank() && lastIsCharacter) "Continue: let $characterName send another message" else "Send",
-                            tint = if (fieldValue.text.isBlank() && lastIsCharacter) androidx.compose.material3.MaterialTheme.colorScheme.primary.copy(alpha = 0.75f) else androidx.compose.material3.MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
+            ChatInputBar(
+                initialDraft = remember { vm.currentDraft() },
+                characterName = characterName,
+                lastIsCharacter = lastIsCharacter,
+                isGenerating = generation.isGenerating,
+                appearance = appearance,
+                theme = theme,
+                onDraftChange = vm::onDraftChange,
+                onSend = { text -> vm.send(text) },
+                onStop = vm::stop,
+            )
         },
     ) { padding ->
         val wallpaper = resolveWallpaper(chat, speaker, settings.wallpaper)
@@ -524,4 +466,94 @@ fun ChatScreen(nav: NavController, vm: ChatViewModel = hiltViewModel()) {
 private fun copyToClipboard(context: android.content.Context, label: String, text: String) {
     val cm = context.getSystemService(android.content.ClipboardManager::class.java)
     cm?.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+}
+
+
+/**
+ * Message composer. Owns its TextFieldValue locally so typing only recomposes the input bar (not the message list),
+ * and sends the live field text directly instead of relying on a separately synced draft state.
+ */
+@Composable
+private fun ChatInputBar(
+    initialDraft: String,
+    characterName: String,
+    lastIsCharacter: Boolean,
+    isGenerating: Boolean,
+    appearance: com.olchat.app.domain.model.AppearanceSettings,
+    theme: com.olchat.app.domain.theme.ResolvedTheme,
+    onDraftChange: (String) -> Unit,
+    onSend: (String) -> Unit,
+    onStop: () -> Unit,
+) {
+    var fieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initialDraft)) }
+    var showPlus by remember { mutableStateOf(false) }
+    Surface(color = Color(theme.surface).copy(alpha = 0.96f), tonalElevation = 3.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Box {
+                IconButton(onClick = { showPlus = true }) { Icon(Icons.Filled.Add, contentDescription = "Insert formatting") }
+                DropdownMenu(expanded = showPlus, onDismissRequest = { showPlus = false }) {
+                    Text("Insert at cursor", style = androidx.compose.material3.MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        OutlinedButton(onClick = {
+                            val sel = fieldValue.selection
+                            val text = fieldValue.text.replaceRange(sel.start, sel.end, "**")
+                            fieldValue = TextFieldValue(text, TextRange(sel.start + 1))
+                            onDraftChange(text)
+                            showPlus = false
+                        }) { Text("*  action  *") }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(onClick = {
+                            val sel = fieldValue.selection
+                            val text = fieldValue.text.replaceRange(sel.start, sel.end, "\"\"")
+                            fieldValue = TextFieldValue(text, TextRange(sel.start + 1))
+                            onDraftChange(text)
+                            showPlus = false
+                        }) { Text("\" dialogue \"") }
+                    }
+                    Text(
+                        "Actions go in *asterisks*, spoken words in \"quotes\". You can also just type normally.",
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).width(280.dp),
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = fieldValue,
+                onValueChange = { v -> fieldValue = v; onDraftChange(v.text) },
+                modifier = Modifier.weight(1f).heightIn(max = 140.dp),
+                placeholder = {
+                    Text(
+                        if (fieldValue.text.isEmpty() && lastIsCharacter && !isGenerating) "Tap ➤ to let $characterName continue…"
+                        else "Message $characterName…",
+                    )
+                },
+                maxLines = 5,
+                shape = RoundedCornerShape(22.dp),
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = appearance.fontSizeSp.sp, color = Color(theme.textPrimary)),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                keyboardActions = KeyboardActions(),
+            )
+            IconButton(
+                onClick = {
+                    if (isGenerating) onStop()
+                    else {
+                        val text = fieldValue.text
+                        if (text.isNotBlank()) fieldValue = TextFieldValue("")
+                        onSend(text)
+                    }
+                },
+                modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
+            ) {
+                if (isGenerating) Icon(Icons.Filled.Stop, contentDescription = "Stop generating", tint = androidx.compose.material3.MaterialTheme.colorScheme.error)
+                else Icon(
+                    Icons.AutoMirrored.Filled.Send,
+                    contentDescription = if (fieldValue.text.isBlank() && lastIsCharacter) "Continue: let $characterName send another message" else "Send",
+                    tint = if (fieldValue.text.isBlank() && lastIsCharacter) androidx.compose.material3.MaterialTheme.colorScheme.primary.copy(alpha = 0.75f) else androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
 }

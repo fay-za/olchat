@@ -139,6 +139,8 @@ class ChatViewModel @Inject constructor(
 
     val draft: StateFlow<String> = savedStateHandle.getStateFlow(draftKey, "")
     fun onDraftChange(value: String) { savedStateHandle[draftKey] = value }
+    /** Initial composer text when a chat screen opens. */
+    fun currentDraft(): String = draft.value
 
     val settings: StateFlow<AppSettings> = settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
@@ -271,13 +273,17 @@ class ChatViewModel @Inject constructor(
      * Send button. With text it sends the message. With an EMPTY input it nudges the character to send another
      * message that continues from its previous one (or, if the last message is the user's, simply asks for the reply).
      */
-    fun send() {
+    /**
+     * Sends [text] (the caller passes the live text field value so a draft-state sync lag can never turn a typed
+     * message into an empty "continue" request). Blank text asks the character to continue its previous message.
+     */
+    fun send(text: String = draft.value) {
         if (_generation.value.isGenerating) return
-        val text = draft.value.trim()
-        if (text.isEmpty()) { continueConversation(); return }
+        val message = text.trim()
+        if (message.isEmpty()) { continueConversation(); return }
         savedStateHandle[draftKey] = ""
         viewModelScope.launch {
-            chatRepo.addMessage(chatId, MessageRole.USER, text)
+            chatRepo.addMessage(chatId, MessageRole.USER, message)
             if (chat.value?.sharedGroupId != null) viewModelScope.launch { runCatching { socialRepo.syncSharedChat(chatId) } }
             launchGeneration(regenerateId = null)
         }
