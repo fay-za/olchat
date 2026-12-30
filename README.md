@@ -8,7 +8,7 @@ cooldowns or waiting rooms.
 - Character editor, Character Card V2 import/export (JSON + PNG), personas, pinned memories, rewinds, branches,
   alternate replies and multiple chats per character.
 - Story scenarios: ordered story beats the character steers toward without ever spoiling them.
-- Themes (built-in incl. + Material You + custom editor), four customizable text styles, wallpapers.
+- Themes (built-in presets, Material You and a custom editor), four customizable text styles, wallpapers.
 - Text-to-speech: Android built-in (free/offline), ElevenLabs or OpenAI TTS, with an on-device audio cache.
 - Persistent folder backup through the Storage Access Framework that survives uninstalling the app.
 - Optional free account on your own OLChat server (`server/`): cloud sync of your characters and chats between
@@ -18,7 +18,6 @@ cooldowns or waiting rooms.
   appear in Discover too; opening or chatting with them uses your local library copy instead of a duplicate import.
 - Group chats: several characters in one conversation; they take turns or answer `@Name` mentions.
 - Hands-free voice calls: replies are read aloud, the mic listens, and you can type instead at any time.
-- Update notice: checks the latest GitHub release on start, shows a dismissible banner with a link to it, and offers a manual check under Settings → General → Updates.
 - Friends (mutual, by username) and shared group chats: invite friends from a group chat; everyone sees the same
   characters, messages and AI replies while the chat is open on their device.
 - Moderator account type (server + Android + web): moderators can remove public characters and comments from the
@@ -53,7 +52,11 @@ npm run build     # rebuilds server/public (served at /olchat/ and /olchat-api/w
 npm run dev       # Vite dev server; proxies /olchat-api to http://127.0.0.1:8787
 ```
 
-Status: milestones 1–11 plus the 0.12.x releases (friends, shared group chats, swipe animation, update notice, publish
-recovery) are implemented on `main` (Android version 0.13.4; the web client and AI proxy shipped in 0.13.0, 0.13.1 relaxed the message format rule and improved chat auto-scroll, 0.13.2 showed your own published characters in Discover pointing to your local copy, 0.13.3 added the moderator account type and in-app OTA updates, 0.13.4 removes the Familiar and Cleaner built-in themes). The self-hosted server lives in
-[server/](server/README.md) (Node.js + Fastify + MySQL) and now also serves the web client and its AI proxy. OLChat is
-free: no paywalls, subscriptions, message limits, cooldowns or waiting rooms anywhere in the app, web client or server.
+Status: everything described above is implemented on `main` (Android version 0.13.4). The app includes character
+editing and Character Card V2 import/export, personas, pinned memories, rewinds, branches, alternate replies and
+multiple chats; story scenarios; themes, text styles and wallpapers; text-to-speech and hands-free voice calls;
+folder backup; optional accounts with cloud sync and publishing; Discover with likes, comments and follows; friends
+and shared group chats; moderator tools; in-app OTA updates; and the installable web client with its server-side AI
+proxy. The self-hosted server lives in [server/](server/README.md) (Node.js + Fastify + MySQL) and serves the web
+client at `/olchat/` and its AI proxy. OLChat is free: no paywalls, subscriptions, message limits, cooldowns or
+waiting rooms anywhere in the app, web client or server.
