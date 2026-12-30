@@ -175,12 +175,12 @@ fun CharacterEditorScreen(onBack: () -> Unit, onDeleted: () -> Unit, vm: Charact
             Text("Voice used for read-aloud and auto-speak. The speech service itself (Android built-in, ElevenLabs or OpenAI) is chosen in Settings → Voice.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Use default service", selected = s.ttsProvider == null) { vm.update { it.copy(ttsProvider = null) } }
-                listOf("android" to "Android built-in", "elevenlabs" to "ElevenLabs", "openai" to "OpenAI TTS").forEach { (id, label) ->
+                listOf("android" to "Android built-in", "elevenlabs" to "ElevenLabs", "openai" to "OpenAI TTS", "openai_compatible" to "OpenAI-compatible").forEach { (id, label) ->
                     Pill(label, selected = s.ttsProvider == id) { vm.update { it.copy(ttsProvider = id) }; vm.loadVoices() }
                 }
             }
             Spacer(Modifier.height(6.dp))
-            OutlinedTextField(s.voiceId, { v -> vm.update { it.copy(voiceId = v) } }, label = { Text("Voice id or name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), supportingText = { Text("ElevenLabs: voice id (empty = default voice). OpenAI: alloy, nova, … Android: a system voice name (empty = system default).") })
+            OutlinedTextField(s.voiceId, { v -> vm.update { it.copy(voiceId = v) } }, label = { Text("Voice id or name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), supportingText = { Text("ElevenLabs: voice id (empty = default voice). OpenAI and OpenAI-compatible: alloy, nova, … Android: a system voice name (empty = system default).") })
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = vm::loadVoices, enabled = !s.voicesLoading) { Text(if (s.voicesLoading) "Loading…" else "Load voices") }
                 OutlinedButton(onClick = vm::previewVoice) { Text("Preview voice") }

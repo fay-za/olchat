@@ -9,7 +9,9 @@ cooldowns or waiting rooms.
   alternate replies and multiple chats per character.
 - Story scenarios: ordered story beats the character steers toward without ever spoiling them.
 - Themes (built-in presets, Material You and a custom editor), four customizable text styles, wallpapers.
-- Text-to-speech: Android built-in (free/offline), ElevenLabs or OpenAI TTS, with an on-device audio cache.
+- Text-to-speech: Android built-in (free/offline), ElevenLabs, OpenAI TTS or any OpenAI-compatible `/audio/speech`
+  endpoint (custom base URL, model, voice and optional API key), with an on-device audio cache. ElevenLabs can
+  create a custom voice from a recorded or chosen ~15-second sample and use it as the default voice.
 - Localization: interface in English, Russian, Ukrainian, Spanish and French on Android (Appearance → Language) and
   the web client (Settings → Preferences → Language), following the device language by default. When the app
   language is not English, copying a public character into your library (Chat or Add to library in Discover / Chat or

@@ -1,7 +1,7 @@
 // Browser-local preferences: AI provider configs (with keys — never synced/stored on the server), theme, prefs.
 import { newId } from './util.js';
 
-export const WEB_VERSION = '0.13.6';
+export const WEB_VERSION = '0.13.7';
 
 export const PROVIDERS = [
   { id: 'openai', label: 'OpenAI', modelHint: 'gpt-4o-mini', baseHint: 'https://api.openai.com/v1 (default)', needsKey: true, needsBase: false },

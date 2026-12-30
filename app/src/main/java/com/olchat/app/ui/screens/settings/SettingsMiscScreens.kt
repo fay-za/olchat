@@ -1,5 +1,12 @@
 package com.olchat.app.ui.screens.settings
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaMetadataRetriever
+import android.media.MediaRecorder
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,17 +33,22 @@ import androidx.compose.material3.Slider
 import com.olchat.app.ui.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -65,12 +77,16 @@ import com.olchat.app.ui.components.SettingClick
 import com.olchat.app.ui.components.SettingSwitch
 import com.olchat.app.ui.components.SliderRow
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 // ======================= Settings root =======================
@@ -93,14 +109,19 @@ class SettingsHomeViewModel @Inject constructor(
 }
 
 @HiltViewModel
-class SettingsViewModel @Inject constructor(private val settingsRepo: SettingsRepository, private val secrets: SecretStore) : ViewModel() {
+class SettingsViewModel @Inject constructor(
+    private val settingsRepo: SettingsRepository, private val secrets: SecretStore, private val tts: TtsManager,
+) : ViewModel() {
     val settings: StateFlow<AppSettings> = settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     fun hasElevenLabsKey(): Boolean = !secrets.get(KeystoreSecretStore.ELEVENLABS_KEY).isNullOrBlank()
     fun hasOpenAiTtsKey(): Boolean = !secrets.get(KeystoreSecretStore.OPENAI_TTS_KEY).isNullOrBlank()
+    fun hasOpenAiCompatTtsKey(): Boolean = !secrets.get(KeystoreSecretStore.OPENAI_COMPAT_TTS_KEY).isNullOrBlank()
     fun saveElevenLabsKey(v: String) { if (v.isNotBlank()) secrets.put(KeystoreSecretStore.ELEVENLABS_KEY, v.trim()) }
     fun removeElevenLabsKey() { secrets.remove(KeystoreSecretStore.ELEVENLABS_KEY) }
     fun saveOpenAiTtsKey(v: String) { if (v.isNotBlank()) secrets.put(KeystoreSecretStore.OPENAI_TTS_KEY, v.trim()) }
     fun removeOpenAiTtsKey() { secrets.remove(KeystoreSecretStore.OPENAI_TTS_KEY) }
+    fun saveOpenAiCompatTtsKey(v: String) { if (v.isNotBlank()) secrets.put(KeystoreSecretStore.OPENAI_COMPAT_TTS_KEY, v.trim()) }
+    fun removeOpenAiCompatTtsKey() { secrets.remove(KeystoreSecretStore.OPENAI_COMPAT_TTS_KEY) }
     fun setInstantReplies(v: Boolean) { viewModelScope.launch { settingsRepo.setInstantReplies(v) } }
     fun setNewLine(v: Boolean) { viewModelScope.launch { settingsRepo.setStartSegmentsOnNewLine(v) } }
     fun setShowAsterisks(v: Boolean) { viewModelScope.launch { settingsRepo.setShowAsterisks(v) } }
@@ -113,10 +134,28 @@ class SettingsViewModel @Inject constructor(private val settingsRepo: SettingsRe
     fun setJudge(enabled: Boolean, everyN: Int) { viewModelScope.launch { settingsRepo.setScenarioJudge(enabled, everyN) } }
     fun setTtsProvider(v: String) { viewModelScope.launch { settingsRepo.setTtsProvider(v) } }
     fun setElevenModel(v: String) { viewModelScope.launch { settingsRepo.setElevenLabs(v, settings.value.elevenLabsStability, settings.value.elevenLabsSimilarity) } }
+    fun setElevenLabsVoice(id: String) { viewModelScope.launch { settingsRepo.setElevenLabsVoice(id) } }
+
+    /** Clones an ElevenLabs instant voice from a short sample and makes it the default voice. [onDone] gets an error or null. */
+    fun cloneElevenLabsVoice(name: String, sample: ByteArray, fileName: String, mimeType: String, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val key = secrets.get(KeystoreSecretStore.ELEVENLABS_KEY)
+            if (key.isNullOrBlank()) { onDone("Add your ElevenLabs API key first."); return@launch }
+            runCatching { tts.cloneElevenLabsVoice(name.trim(), sample, fileName, mimeType, key) }
+                .onSuccess { voice ->
+                    settingsRepo.setElevenLabsVoice(voice.id)
+                    onDone(null)
+                }
+                .onFailure { e -> onDone(e.message?.takeIf { it.isNotBlank() } ?: "Could not create the voice.") }
+        }
+    }
     fun setStability(v: Float) { viewModelScope.launch { settingsRepo.setElevenLabs(settings.value.elevenLabsModel, v, settings.value.elevenLabsSimilarity) } }
     fun setSimilarity(v: Float) { viewModelScope.launch { settingsRepo.setElevenLabs(settings.value.elevenLabsModel, settings.value.elevenLabsStability, v) } }
     fun setOpenAiModel(v: String) { viewModelScope.launch { settingsRepo.setOpenAiTts(v, settings.value.openAiTtsVoice) } }
     fun setOpenAiVoice(v: String) { viewModelScope.launch { settingsRepo.setOpenAiTts(settings.value.openAiTtsModel, v) } }
+    fun setOpenAiCompatBaseUrl(v: String) { viewModelScope.launch { val s = settings.value; settingsRepo.setOpenAiCompatTts(v, s.openAiCompatTtsModel, s.openAiCompatTtsVoice) } }
+    fun setOpenAiCompatModel(v: String) { viewModelScope.launch { val s = settings.value; settingsRepo.setOpenAiCompatTts(s.openAiCompatTtsBaseUrl, v, s.openAiCompatTtsVoice) } }
+    fun setOpenAiCompatVoice(v: String) { viewModelScope.launch { val s = settings.value; settingsRepo.setOpenAiCompatTts(s.openAiCompatTtsBaseUrl, s.openAiCompatTtsModel, v) } }
     fun setCacheLimit(mb: Int) { viewModelScope.launch { settingsRepo.setTtsCacheLimitMb(mb) } }
     fun setFolderAutoSave(v: Boolean) { viewModelScope.launch { settingsRepo.setFolderAutoSave(v) } }
     fun setFolderPromptDismissed() { viewModelScope.launch { settingsRepo.setFolderPromptDismissed(true) } }
@@ -132,7 +171,7 @@ fun SettingsScreen(
     val personas by vm.personaList.collectAsState()
     val cache by vm.cacheBytes.collectAsState()
     LaunchedEffect(Unit) { vm.refresh() }
-    val voiceLabel = when (settings.ttsProvider) { "elevenlabs" -> "ElevenLabs"; "openai" -> "OpenAI TTS"; else -> "Android built-in (free, offline)" }
+    val voiceLabel = when (settings.ttsProvider) { "elevenlabs" -> "ElevenLabs"; "openai" -> "OpenAI TTS"; "openai_compatible" -> "OpenAI-compatible TTS"; else -> "Android built-in (free, offline)" }
     val themeName = com.olchat.app.domain.theme.ThemeCatalog.builtInName(settings.appearance.themeId).let { if (it == settings.appearance.themeId) if (settings.appearance.themeId == "system") "Follow system" else it else it }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 24.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -279,9 +318,11 @@ fun VoiceSettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewMode
     val cacheBytes by homeVm.cacheBytes.collectAsState()
     var hasEleven by remember { mutableStateOf(false) }
     var hasOpenAi by remember { mutableStateOf(false) }
+    var hasCompat by remember { mutableStateOf(false) }
     var elevenInput by remember { mutableStateOf("") }
     var openAiInput by remember { mutableStateOf("") }
-    fun refreshKeys() { hasEleven = vm.hasElevenLabsKey(); hasOpenAi = vm.hasOpenAiTtsKey() }
+    var compatInput by remember { mutableStateOf("") }
+    fun refreshKeys() { hasEleven = vm.hasElevenLabsKey(); hasOpenAi = vm.hasOpenAiTtsKey(); hasCompat = vm.hasOpenAiCompatTtsKey() }
     LaunchedEffect(Unit) { refreshKeys(); homeVm.refresh() }
 
     Scaffold(topBar = { BackTopBar("Voice", onBack) }) { padding ->
@@ -291,11 +332,13 @@ fun VoiceSettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewMode
                 Pill("Android built-in · free", selected = s.ttsProvider == "android") { vm.setTtsProvider("android") }
                 Pill("ElevenLabs", selected = s.ttsProvider == "elevenlabs") { vm.setTtsProvider("elevenlabs") }
                 Pill("OpenAI TTS (optional)", selected = s.ttsProvider == "openai") { vm.setTtsProvider("openai") }
+                Pill("OpenAI-compatible (optional)", selected = s.ttsProvider == "openai_compatible") { vm.setTtsProvider("openai_compatible") }
             }
             HelpLine(
                 when (s.ttsProvider) {
                     "elevenlabs" -> "ElevenLabs uses your own API key and bills you directly for synthesized characters. Generated audio is cached so replaying a message or repeating a phrase doesn't cost extra credits."
                     "openai" -> "OpenAI TTS uses your own OpenAI API key and bills you directly. Generated audio is cached on the device."
+                    "openai_compatible" -> "Use any server that implements OpenAI's POST /audio/speech endpoint (for example Kokoro-FastAPI, openedai-speech, LocalAI or your own gateway). Enter its base URL, model and voice; an API key is optional."
                     else -> "Android's built-in engine is free, works offline and needs no key. Voices depend on your device's speech settings (Settings → Accessibility → Text-to-speech output)."
                 },
             )
@@ -311,6 +354,13 @@ fun VoiceSettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewMode
                 }
                 SliderRow("Stability", "%.2f".format(s.elevenLabsStability), s.elevenLabsStability, 0f..1f, vm::setStability, description = "Higher = steadier, more consistent delivery; lower = more expressive and variable.")
                 SliderRow("Similarity", "%.2f".format(s.elevenLabsSimilarity), s.elevenLabsSimilarity, 0f..1f, vm::setSimilarity, description = "How closely to stick to the chosen voice's character. Very high values can sound less natural on long text.")
+                if (s.elevenLabsVoiceId.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                        Text("Default voice: ${s.elevenLabsVoiceId}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { vm.setElevenLabsVoice("") }) { Text("Use provider default") }
+                    }
+                }
+                ElevenLabsVoiceCloneSection(vm = vm, hasKey = hasEleven)
             }
             if (s.ttsProvider == "openai") {
                 SectionHeader("OpenAI TTS")
@@ -327,6 +377,34 @@ fun VoiceSettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewMode
                 }
             }
 
+            if (s.ttsProvider == "openai_compatible") {
+                SectionHeader("OpenAI-compatible TTS")
+                OutlinedTextField(
+                    value = s.openAiCompatTtsBaseUrl, onValueChange = vm::setOpenAiCompatBaseUrl,
+                    label = { Text("Base URL") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    placeholder = { Text("https://your-tts-host/v1") },
+                    supportingText = { Text("Requests go to <base URL>/audio/speech. https:// works anywhere; plain http:// is only allowed for local/LAN servers.") },
+                )
+                OutlinedTextField(
+                    value = s.openAiCompatTtsModel, onValueChange = vm::setOpenAiCompatModel,
+                    label = { Text("Model") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    placeholder = { Text("tts-1") },
+                    supportingText = { Text("Model name your endpoint expects (for example tts-1, kokoro, or the voice model name shown by your server).") },
+                )
+                OutlinedTextField(
+                    value = s.openAiCompatTtsVoice, onValueChange = vm::setOpenAiCompatVoice,
+                    label = { Text("Default voice (a character can choose its own)") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    placeholder = { Text("alloy") },
+                    supportingText = { Text("Voice name or id the endpoint expects (for example alloy, af_heart, or your server's voice name).") },
+                )
+                KeyBox(
+                    label = "API key (optional)", value = compatInput, onChange = { compatInput = it }, hasKey = hasCompat,
+                    hint = "Only needed if your endpoint requires a Bearer token. Leave empty for local servers without authentication. Stored encrypted on this device only.",
+                    onSave = { vm.saveOpenAiCompatTtsKey(compatInput); compatInput = ""; refreshKeys() },
+                    onRemove = { vm.removeOpenAiCompatTtsKey(); refreshKeys() },
+                )
+            }
+
             SectionHeader("Reading")
             SettingSwitch("Auto-speak new replies", "Start reading a reply aloud as soon as it is revealed (or as soon as it finishes if Instant replies is off).", s.autoSpeak, vm::setAutoSpeak)
             SettingSwitch("Also read actions", "By default only dialogue is spoken, without quote marks. Turn this on to read *action* text too.", s.alsoReadActions, vm::setAlsoReadActions)
@@ -341,6 +419,175 @@ fun VoiceSettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewMode
             HelpLine("Speech happens through media volume and pauses automatically when a call or another app takes over audio focus. Cached audio is never written to the backup folder.")
         }
     }
+}
+
+private class VoiceSampleRecorder(private val context: Context) {
+    private var recorder: MediaRecorder? = null
+    private var file: File? = null
+
+    @Suppress("DEPRECATION")
+    fun start(): Boolean {
+        cancel()
+        val out = File(context.cacheDir, "olchat-voice-sample-${System.currentTimeMillis()}.m4a")
+        val rec = MediaRecorder()
+        return try {
+            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setAudioEncodingBitRate(128000)
+            rec.setAudioSamplingRate(44100)
+            rec.setOutputFile(out.absolutePath)
+            rec.prepare()
+            rec.start()
+            recorder = rec; file = out
+            true
+        } catch (e: Exception) {
+            runCatching { rec.release() }
+            out.delete()
+            recorder = null; file = null
+            false
+        }
+    }
+
+    /** Stops the recorder, reads the sample bytes and deletes the temporary file. Returns null when empty. */
+    fun stopAndRead(): ByteArray? {
+        val rec = recorder; val out = file
+        recorder = null; file = null
+        runCatching { rec?.stop() }
+        runCatching { rec?.release() }
+        val bytes = out?.takeIf { it.exists() && it.length() > 0 }?.let { runCatching { it.readBytes() }.getOrNull() }
+        runCatching { out?.delete() }
+        return bytes?.takeIf { it.isNotEmpty() }
+    }
+
+    fun cancel() {
+        val rec = recorder; val out = file
+        recorder = null; file = null
+        runCatching { rec?.stop() }
+        runCatching { rec?.release() }
+        runCatching { out?.delete() }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ElevenLabsVoiceCloneSection(vm: SettingsViewModel, hasKey: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var voiceName by remember { mutableStateOf("") }
+    var sampleBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var sampleMime by remember { mutableStateOf("audio/mp4") }
+    var sampleLabel by remember { mutableStateOf("") }
+    var cloneError by remember { mutableStateOf<String?>(null) }
+    var cloneInfo by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
+    var secondsLeft by remember { mutableIntStateOf(15) }
+    val recorder = remember { VoiceSampleRecorder(context) }
+
+    fun finishRecording() {
+        recording = false
+        val bytes = recorder.stopAndRead()
+        if (bytes != null) {
+            sampleBytes = bytes; sampleMime = "audio/mp4"; sampleLabel = "Recorded sample (${bytes.size / 1024} KB)"
+            cloneError = null; cloneInfo = null
+        } else {
+            cloneError = "The recording was empty. Try recording again."
+        }
+    }
+    fun startRecording() {
+        if (recorder.start()) {
+            recording = true; secondsLeft = 15; cloneError = null; cloneInfo = null
+        } else {
+            cloneError = "Could not start recording. Check the microphone and try again."
+        }
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRecording() else cloneError = "Microphone permission is needed to record a sample."
+    }
+    LaunchedEffect(recording) {
+        if (recording) {
+            for (i in 15 downTo 1) { secondsLeft = i; delay(1000) }
+            if (recording) finishRecording()
+        }
+    }
+    DisposableEffect(Unit) { onDispose { recorder.cancel() } }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                cloneError = null; cloneInfo = null
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val mime = context.contentResolver.getType(uri) ?: "audio/mpeg"
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw IllegalStateException("Could not read the selected file.")
+                        if (bytes.isEmpty()) throw IllegalStateException("The selected file is empty.")
+                        if (bytes.size > 20 * 1024 * 1024) throw IllegalStateException("Choose a smaller sample file (under 20 MB).")
+                        val durationMs = runCatching {
+                            val mmr = MediaMetadataRetriever()
+                            mmr.setDataSource(context, uri)
+                            val d = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                            mmr.release(); d
+                        }.getOrDefault(0L)
+                        if (durationMs > 60_000L) throw IllegalStateException("Keep the sample short — about 15 seconds (under 60 seconds).")
+                        Triple(bytes, mime, durationMs)
+                    }
+                }
+                result.onSuccess { (bytes, mime, durationMs) ->
+                    sampleBytes = bytes; sampleMime = mime
+                    sampleLabel = "Selected sample (${bytes.size / 1024} KB" + (if (durationMs > 0) ", ${durationMs / 1000}s" else "") + ")"
+                }.onFailure { e -> cloneError = e.message ?: "Could not read the selected file." }
+            }
+        }
+    }
+
+    SectionHeader("Create a voice from a 15-second sample")
+    HelpLine("Record or choose a clear sample of one person speaking (about 15 seconds; up to 60 seconds, under 20 MB). ElevenLabs creates a custom voice from it and makes it your default voice. Instant voice cloning must be enabled on your ElevenLabs plan; the sample is sent to ElevenLabs with your API key. Only clone your own voice or a voice you have permission to use.")
+    OutlinedTextField(
+        value = voiceName, onValueChange = { voiceName = it }, label = { Text("New voice name") }, singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = { Text("For example: My narrator") },
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+        OutlinedButton(
+            onClick = {
+                if (recording) finishRecording()
+                else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecording()
+                else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            },
+            enabled = !busy,
+        ) { Text(if (recording) "Stop recording (${secondsLeft}s)" else "Record a 15-second sample") }
+        OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, enabled = !busy && !recording) { Text("Choose audio file") }
+    }
+    if (recording) Text("Recording… ${secondsLeft}s remaining", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+    if (sampleLabel.isNotBlank()) Text(sampleLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    cloneError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
+    cloneInfo?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp)) }
+    if (!hasKey) HelpLine("Save your ElevenLabs API key above before creating a voice.")
+    Button(
+        onClick = {
+            val bytes = sampleBytes ?: return@Button
+            val ext = when {
+                sampleMime.contains("wav", true) -> "wav"
+                sampleMime.contains("ogg", true) -> "ogg"
+                sampleMime.contains("mpeg", true) || sampleMime.contains("mp3", true) -> "mp3"
+                sampleMime.contains("webm", true) -> "webm"
+                else -> "m4a"
+            }
+            busy = true; cloneError = null; cloneInfo = null
+            vm.cloneElevenLabsVoice(voiceName.trim(), bytes, "voice-sample.$ext", sampleMime) { err ->
+                busy = false
+                if (err != null) cloneError = err
+                else {
+                    cloneInfo = "Voice created and set as your default ElevenLabs voice."
+                    voiceName = ""; sampleBytes = null; sampleLabel = ""
+                }
+            }
+        },
+        enabled = hasKey && voiceName.isNotBlank() && sampleBytes != null && !busy && !recording,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    ) { Text(if (busy) "Creating voice…" else "Create voice from sample") }
+    HelpLine("The new voice id is saved on this device and used for messages and character previews that use the default ElevenLabs voice. Replaying the same message stays cached as before.")
 }
 
 @Composable

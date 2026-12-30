@@ -96,5 +96,6 @@ class KeystoreSecretStore @Inject constructor(@ApplicationContext private val co
         fun providerKey(configId: String) = "provider_key_$configId"
         const val ELEVENLABS_KEY = "tts_elevenlabs_key"
         const val OPENAI_TTS_KEY = "tts_openai_key"
+        const val OPENAI_COMPAT_TTS_KEY = "tts_openai_compat_key"
     }
 }

@@ -37,8 +37,14 @@ data class AppSettings(
     val elevenLabsModel: String = "eleven_multilingual_v2",
     val elevenLabsStability: Float = 0.5f,
     val elevenLabsSimilarity: Float = 0.75f,
+    /** Default ElevenLabs voice id; empty means the provider's built-in default, otherwise a picked or cloned voice. */
+    val elevenLabsVoiceId: String = "",
     val openAiTtsModel: String = "gpt-4o-mini-tts",
     val openAiTtsVoice: String = "alloy",
+    /** Base URL of an OpenAI-compatible TTS endpoint, usually ending in /v1 (for example http://192.168.1.20:8880/v1). */
+    val openAiCompatTtsBaseUrl: String = "",
+    val openAiCompatTtsModel: String = "tts-1",
+    val openAiCompatTtsVoice: String = "alloy",
     val ttsCacheLimitMb: Int = 100,
     val appearance: AppearanceSettings = AppearanceSettings(),
     val wallpaper: WallpaperConfig = WallpaperConfig(),
@@ -84,8 +90,12 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
             elevenLabsModel = p[ELEVEN_MODEL] ?: d.elevenLabsModel,
             elevenLabsStability = p[ELEVEN_STABILITY] ?: d.elevenLabsStability,
             elevenLabsSimilarity = p[ELEVEN_SIMILARITY] ?: d.elevenLabsSimilarity,
+            elevenLabsVoiceId = p[ELEVEN_VOICE] ?: d.elevenLabsVoiceId,
             openAiTtsModel = p[OPENAI_TTS_MODEL] ?: d.openAiTtsModel,
             openAiTtsVoice = p[OPENAI_TTS_VOICE] ?: d.openAiTtsVoice,
+            openAiCompatTtsBaseUrl = p[COMPAT_TTS_BASE_URL] ?: d.openAiCompatTtsBaseUrl,
+            openAiCompatTtsModel = p[COMPAT_TTS_MODEL] ?: d.openAiCompatTtsModel,
+            openAiCompatTtsVoice = p[COMPAT_TTS_VOICE] ?: d.openAiCompatTtsVoice,
             ttsCacheLimitMb = p[TTS_CACHE_MB] ?: d.ttsCacheLimitMb,
             appearance = p[APPEARANCE]?.let { runCatching { OLChatJson.decodeFromString(AppearanceSettings.serializer(), it) }.getOrNull() } ?: d.appearance,
             wallpaper = p[WALLPAPER]?.let { runCatching { OLChatJson.decodeFromString(WallpaperConfig.serializer(), it) }.getOrNull() } ?: d.wallpaper,
@@ -121,7 +131,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     suspend fun setElevenLabs(model: String, stability: Float, similarity: Float) = edit {
         it[ELEVEN_MODEL] = model; it[ELEVEN_STABILITY] = stability; it[ELEVEN_SIMILARITY] = similarity
     }
+    suspend fun setElevenLabsVoice(id: String) = edit { if (id.isBlank()) it.remove(ELEVEN_VOICE) else it[ELEVEN_VOICE] = id.trim() }
     suspend fun setOpenAiTts(model: String, voice: String) = edit { it[OPENAI_TTS_MODEL] = model; it[OPENAI_TTS_VOICE] = voice }
+    suspend fun setOpenAiCompatTts(baseUrl: String, model: String, voice: String) = edit {
+        it[COMPAT_TTS_BASE_URL] = baseUrl.trim(); it[COMPAT_TTS_MODEL] = model.trim(); it[COMPAT_TTS_VOICE] = voice.trim()
+    }
     suspend fun setTtsCacheLimitMb(v: Int) = edit { it[TTS_CACHE_MB] = v.coerceIn(10, 2000) }
     suspend fun bumpTtsCacheVersion() = edit { it[TTS_CACHE_VERSION] = (it[TTS_CACHE_VERSION] ?: 0) + 1 }
 
@@ -151,6 +165,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         p[SHOW_QUOTES] = s.showQuotes; p[FORMAT_RULE] = s.formatRuleEnabled; p[AUTO_SPEAK] = s.autoSpeak; p[ALSO_READ_ACTIONS] = s.alsoReadActions
         p[TTS_PROVIDER] = s.ttsProvider; p[ELEVEN_MODEL] = s.elevenLabsModel; p[ELEVEN_STABILITY] = s.elevenLabsStability
         p[ELEVEN_SIMILARITY] = s.elevenLabsSimilarity; p[OPENAI_TTS_MODEL] = s.openAiTtsModel; p[OPENAI_TTS_VOICE] = s.openAiTtsVoice
+        if (s.elevenLabsVoiceId.isBlank()) p.remove(ELEVEN_VOICE) else p[ELEVEN_VOICE] = s.elevenLabsVoiceId
+        p[COMPAT_TTS_BASE_URL] = s.openAiCompatTtsBaseUrl; p[COMPAT_TTS_MODEL] = s.openAiCompatTtsModel; p[COMPAT_TTS_VOICE] = s.openAiCompatTtsVoice
         p[TTS_CACHE_MB] = s.ttsCacheLimitMb
         p[APPEARANCE] = OLChatJson.encodeToString(AppearanceSettings.serializer(), s.appearance)
         p[WALLPAPER] = OLChatJson.encodeToString(WallpaperConfig.serializer(), s.wallpaper)
@@ -171,8 +187,12 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         val ELEVEN_MODEL = stringPreferencesKey("elevenlabs_model")
         val ELEVEN_STABILITY = floatPreferencesKey("elevenlabs_stability")
         val ELEVEN_SIMILARITY = floatPreferencesKey("elevenlabs_similarity")
+        val ELEVEN_VOICE = stringPreferencesKey("elevenlabs_voice_id")
         val OPENAI_TTS_MODEL = stringPreferencesKey("openai_tts_model")
         val OPENAI_TTS_VOICE = stringPreferencesKey("openai_tts_voice")
+        val COMPAT_TTS_BASE_URL = stringPreferencesKey("openai_compat_tts_base_url")
+        val COMPAT_TTS_MODEL = stringPreferencesKey("openai_compat_tts_model")
+        val COMPAT_TTS_VOICE = stringPreferencesKey("openai_compat_tts_voice")
         val TTS_CACHE_MB = intPreferencesKey("tts_cache_limit_mb")
         val TTS_CACHE_VERSION = intPreferencesKey("tts_cache_version")
         val APPEARANCE = stringPreferencesKey("appearance_json")

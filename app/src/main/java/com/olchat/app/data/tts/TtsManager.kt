@@ -71,6 +71,7 @@ class TtsManager @Inject constructor(
     private val secretStore: SecretStore,
     private val elevenLabs: ElevenLabsTtsProvider,
     private val openAi: OpenAiTtsProvider,
+    private val openAiCompat: OpenAiCompatibleTtsProvider,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val fs = FileTtsCacheFs(File(files.ttsCacheDir, "audio"))
@@ -104,6 +105,9 @@ class TtsManager @Inject constructor(
     fun cacheSizeBytes(): Long = cache.sizeBytes()
     fun clearCache() = cache.clear()
 
+    suspend fun cloneElevenLabsVoice(name: String, sample: ByteArray, fileName: String, mimeType: String, apiKey: String): TtsVoice =
+        elevenLabs.cloneVoice(name, sample, fileName, mimeType, apiKey)
+
     suspend fun listVoices(providerId: String, settings: AppSettings): Result<List<TtsVoice>> = runCatching {
         when (providerId) {
             "android" -> systemVoices()
@@ -112,6 +116,7 @@ class TtsManager @Inject constructor(
                 if (secretStore.get(KeystoreSecretStore.OPENAI_TTS_KEY).isNullOrBlank()) throw IllegalStateException("Add your OpenAI API key in Settings → Voice first.")
                 openAi.listVoices("")
             }
+            "openai_compatible" -> openAiCompat.listVoices(secretStore.get(KeystoreSecretStore.OPENAI_COMPAT_TTS_KEY).orEmpty(), settings.openAiCompatTtsBaseUrl)
             else -> emptyList()
         }
     }
@@ -240,19 +245,42 @@ class TtsManager @Inject constructor(
     // ----- Cloud TTS with cache + chunked playback -----
 
     private suspend fun playRemote(messageId: String, text: String, voiceId: String?, providerId: String, settings: AppSettings) {
-        val provider: RemoteTtsProvider = if (providerId == "elevenlabs") elevenLabs else openAi
-        val apiKey = secretStore.get(
-            if (providerId == "elevenlabs") KeystoreSecretStore.ELEVENLABS_KEY else KeystoreSecretStore.OPENAI_TTS_KEY,
-        ) ?: throw IllegalStateException("Missing API key for ${provider.displayName}")
+        val provider: RemoteTtsProvider = when (providerId) {
+            "elevenlabs" -> elevenLabs
+            "openai_compatible" -> openAiCompat
+            else -> openAi
+        }
+        val apiKey = when (providerId) {
+            "elevenlabs" -> secretStore.get(KeystoreSecretStore.ELEVENLABS_KEY)
+            "openai_compatible" -> secretStore.get(KeystoreSecretStore.OPENAI_COMPAT_TTS_KEY).orEmpty()
+            else -> secretStore.get(KeystoreSecretStore.OPENAI_TTS_KEY)
+        } ?: throw IllegalStateException("Missing API key for ${provider.displayName}")
+        if (providerId == "openai_compatible" && settings.openAiCompatTtsBaseUrl.isBlank()) {
+            throw IllegalStateException("Set the OpenAI-compatible TTS base URL in Settings → Voice first.")
+        }
+        val baseUrl = if (providerId == "openai_compatible") settings.openAiCompatTtsBaseUrl else null
+        // ElevenLabs: a character/chat voice overrides the app default; the default may be a picked or cloned voice.
+        val effectiveVoiceId = if (providerId == "elevenlabs") {
+            voiceId?.takeIf { it.isNotBlank() } ?: settings.elevenLabsVoiceId.takeIf { it.isNotBlank() }
+        } else voiceId
         val chunks = TtsChunker.chunk(text, provider.maxChunkChars)
         if (chunks.isEmpty()) return
-        val model = if (providerId == "elevenlabs") settings.elevenLabsModel else settings.openAiTtsModel
-        val extra = if (providerId == "elevenlabs") "${settings.elevenLabsStability}/${settings.elevenLabsSimilarity}" else settings.openAiTtsVoice
+        val model = when (providerId) {
+            "elevenlabs" -> settings.elevenLabsModel
+            "openai_compatible" -> settings.openAiCompatTtsModel
+            else -> settings.openAiTtsModel
+        }
+        val defaultVoice = if (providerId == "openai_compatible") settings.openAiCompatTtsVoice else settings.openAiTtsVoice
+        val extra = when (providerId) {
+            "elevenlabs" -> "${settings.elevenLabsStability}/${settings.elevenLabsSimilarity}"
+            "openai_compatible" -> "$defaultVoice|${baseUrl.orEmpty()}"
+            else -> settings.openAiTtsVoice
+        }
         suspend fun chunkFile(chunk: String): File {
-            val key = cache.key(providerId, model, voiceId.orEmpty(), extra, chunk)
+            val key = cache.key(providerId, model, effectiveVoiceId.orEmpty(), extra, chunk)
             val cached = cache.get(key)
             if (cached == null) {
-                val bytes = provider.synthesize(chunk, voiceId, model, settings.elevenLabsStability, settings.elevenLabsSimilarity, settings.openAiTtsVoice, apiKey)
+                val bytes = provider.synthesize(chunk, effectiveVoiceId, model, settings.elevenLabsStability, settings.elevenLabsSimilarity, defaultVoice, apiKey, baseUrl)
                 cache.put(key, bytes)
             }
             return fs.fileFor(key) // TtsCacheFs keeps "<key>.mp3"

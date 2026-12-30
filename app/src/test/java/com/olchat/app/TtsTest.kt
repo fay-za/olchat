@@ -2,6 +2,7 @@ package com.olchat.app
 
 import com.olchat.app.data.providers.OLChatJson
 import com.olchat.app.data.tts.ElevenLabsTtsProvider
+import com.olchat.app.data.tts.OpenAiCompatibleTtsProvider
 import com.olchat.app.data.tts.OpenAiTtsProvider
 import com.olchat.app.domain.provider.ProviderErrorKind
 import com.olchat.app.domain.provider.ProviderException
@@ -156,6 +157,56 @@ class TtsProviderWireTest {
         server.enqueue(MockResponse().setResponseCode(429).setBody("{}"))
         val err = runCatching { provider.synthesize("x", null, "tts-1", 0f, 0f, "alloy", "k") }.exceptionOrNull() as ProviderException
         assertEquals(ProviderErrorKind.RATE_LIMIT, err.error.kind)
+        server.shutdown()
+    }
+
+    @Test fun elevenLabsCloneVoiceUploadsMultipartSampleAndReturnsVoiceId() = runBlocking {
+        server.start()
+        val provider = ElevenLabsTtsProvider(client, OLChatJson, Dispatchers.IO).apply { baseUrl = server.url("/").toString().trimEnd('/') }
+        server.enqueue(MockResponse().setBody("""{"voice_id":"cloned1"}"""))
+        val sample = byteArrayOf(1, 2, 3, 4)
+        val voice = provider.cloneVoice("My Voice", sample, "sample.m4a", "audio/mp4", "xi-key")
+        assertEquals("cloned1", voice.id); assertEquals("My Voice", voice.name)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method); assertEquals("/v1/voices/add", req.path); assertEquals("xi-key", req.getHeader("xi-api-key"))
+        assertTrue(req.getHeader("Content-Type").orEmpty().startsWith("multipart/form-data"))
+        val bodyBytes = req.body.readByteArray()
+        val bodyText = String(bodyBytes, Charsets.ISO_8859_1)
+        assertTrue(bodyText.contains("name=\"name\"")); assertTrue(bodyText.contains("My Voice"))
+        assertTrue(bodyText.contains("name=\"files\"")); assertTrue(bodyText.contains("filename=\"sample.m4a\""))
+        assertTrue((0..bodyBytes.size - 4).any { i ->
+            bodyBytes[i] == 1.toByte() && bodyBytes[i + 1] == 2.toByte() && bodyBytes[i + 2] == 3.toByte() && bodyBytes[i + 3] == 4.toByte()
+        })
+        server.shutdown()
+    }
+
+    @Test fun openAiCompatibleTtsPostsToAudioSpeechWithOptionalKeyAndDiscoversVoices() = runBlocking {
+        server.start()
+        val base = server.url("/").toString().trimEnd('/') + "/v1"
+        val provider = OpenAiCompatibleTtsProvider(client, OLChatJson, Dispatchers.IO)
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(byteArrayOf(4, 5, 6))))
+        val audio = provider.synthesize("Hola.", "af_heart", "kokoro", 0f, 0f, "alloy", "", base)
+        assertArrayEquals(byteArrayOf(4, 5, 6), audio)
+        val req = server.takeRequest()
+        assertEquals("/v1/audio/speech", req.path)
+        assertNull(req.getHeader("Authorization")) // no key needed for local endpoints
+        val body = req.body.readUtf8()
+        assertTrue(body.contains("\"model\":\"kokoro\"")); assertTrue(body.contains("\"voice\":\"af_heart\""))
+        assertTrue(body.contains("\"input\":\"Hola.\"")); assertTrue(body.contains("\"response_format\":\"mp3\""))
+
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(byteArrayOf(7))))
+        provider.synthesize("Hi", null, "tts-1", 0f, 0f, "nova", "secret", base)
+        val authed = server.takeRequest()
+        assertEquals("Bearer secret", authed.getHeader("Authorization"))
+        assertTrue(authed.body.readUtf8().contains("\"voice\":\"nova\""))
+
+        server.enqueue(MockResponse().setBody("""{"voices":[{"id":"af_heart","name":"Heart"},"am_adam"]}"""))
+        val voices = provider.listVoices("", base)
+        assertEquals(listOf("af_heart" to "Heart", "am_adam" to "am_adam"), voices.map { it.id to it.name })
+        assertEquals("/v1/audio/voices", server.takeRequest().path)
+
+        val err = runCatching { provider.synthesize("x", null, "tts-1", 0f, 0f, "alloy", "", "  ") }.exceptionOrNull()
+        assertTrue(err is IllegalStateException)
         server.shutdown()
     }
 }
