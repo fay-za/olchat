@@ -1,15 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Avatar, Banner, Empty } from '../components/ui.jsx';
+import { Avatar, Banner, Empty, MwButton, MwTextField, Modal } from '../components/ui.jsx';
 import { useStoreVersion } from '../lib/react.js';
 import { chatDisplayTitle, messageText, formatClock } from '../lib/util.js';
 import { buildPrompt, buildChatHistory, aiPayload } from '../lib/prompt.js';
 import { resolveAiSettings, aiConfigProblem } from '../lib/config.js';
 import { syncSharedChat, sendSharedMessage } from '../lib/shared.js';
 import { ChatSettingsModal } from './ChatModals.jsx';
+import { speechSupported, speakText, stopSpeaking } from '../lib/speech.js';
 
 export default function ChatScreen({ app, chatId }) {
   const version = useStoreVersion(app.store);
-  const { store, client, me, aiState, prefs, notify, closeChat, goTab, syncSoon } = app;
+  const { store, client, me, aiState, prefs, notify, closeChat, openChat, goTab, syncSoon } = app;
   const chat = store.get('chats', chatId);
   const charsById = useMemo(() => store.charsById(), [store, version]);
   const messages = useMemo(() => (chat && !chat.deleted ? store.messagesFor(chatId) : []), [store, chatId, version]);
@@ -19,6 +20,9 @@ export default function ChatScreen({ app, chatId }) {
   const [speakerId, setSpeakerId] = useState('');
   const [sharedError, setSharedError] = useState('');
   const [replyError, setReplyError] = useState('');
+  const [speakingId, setSpeakingId] = useState(null);
+  const [editMsg, setEditMsg] = useState(null);
+  const [editText, setEditText] = useState('');
   const streamRef = useRef({ controller: null, text: '' });
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
@@ -35,6 +39,8 @@ export default function ChatScreen({ app, chatId }) {
   const sharedGroupId = chat?.sharedGroupId || null;
 
   // Reset per-chat UI state when switching chats.
+  useEffect(() => () => { stopSpeaking(); }, []);
+
   useEffect(() => {
     setInput(''); setStream(null); setSharedError(''); setReplyError('');
     const c = store.get('chats', chatId);
@@ -162,12 +168,58 @@ export default function ChatScreen({ app, chatId }) {
       if (!r.ok) setSharedError('Reply saved on this device — it will be posted to the group when the connection is back.');
     }
     if (failure) notify(`${failure.message || 'Reply interrupted.'} Partial answer kept.`, 'error');
+    if (prefs.autoSpeak && finalText.trim()) speakMessageText(savedMsg?.id || null, finalText);
     syncSoon();
     inputRef.current?.focus();
   };
 
+  const speakMessageText = (id, raw) => {
+    if (!speechSupported()) { notify('This browser does not support speech synthesis.', 'error'); return; }
+    if (id && speakingId === id) { stopSpeaking(); setSpeakingId(null); return; }
+    stopSpeaking(); setSpeakingId(id || 'speaking');
+    speakText(raw, prefs, {
+      readActions: !!prefs.speechReadActions,
+      onStart: () => setSpeakingId(id || 'speaking'),
+      onEnd: () => setSpeakingId(null),
+      onError: (e) => { setSpeakingId(null); notify(e || 'Speech failed.', 'error'); },
+    });
+  };
+
+  const startEdit = (m) => { setEditMsg(m); setEditText(messageText(m)); };
+  const saveEdit = () => {
+    if (!editMsg) return;
+    const alts = Array.isArray(editMsg.alternates) && editMsg.alternates.length ? [...editMsg.alternates] : [messageText(editMsg)];
+    const idx = Math.min(Math.max(Number(editMsg.selectedAlternateIndex) || 0, 0), alts.length - 1);
+    alts[idx] = editText;
+    store.updateMessage(editMsg.id, { alternates: alts, selectedAlternateIndex: idx });
+    setEditMsg(null); syncSoon();
+  };
+  const rewindTo = (m) => {
+    const siblings = store.messagesFor(chatId);
+    const pos = siblings.findIndex((x) => x.id === m.id);
+    if (pos < 0 || pos >= siblings.length - 1) return;
+    const later = siblings.slice(pos + 1);
+    if (!window.confirm(`Remove ${later.length} message${later.length === 1 ? '' : 's'} after this one?`)) return;
+    later.forEach((x) => store.deleteMessage(x.id));
+    syncSoon();
+    notify(`Removed ${later.length} later message${later.length === 1 ? '' : 's'}.`, 'ok');
+  };
+  const branchFrom = (m) => {
+    const siblings = store.messagesFor(chatId);
+    const pos = siblings.findIndex((x) => x.id === m.id);
+    if (pos < 0) return;
+    const kept = siblings.slice(0, pos + 1);
+    const branch = store.createChat({ characterIds: chat.characterIds || [], title: `${chatDisplayTitle(chat, charsById)} (branch)`, personaId: chat.personaId || null, scenarioId: chat.scenarioId || null, withGreeting: false });
+    kept.forEach((x) => store.addMessage(branch.id, {
+      role: x.role, text: messageText(x), characterId: x.characterId || null, senderName: x.senderName || null,
+      alternates: x.alternates, selectedAlternateIndex: x.selectedAlternateIndex || 0, createdAt: x.createdAt,
+    }));
+    syncSoon(); notify('Branched into a new chat.', 'ok'); openChat(branch.id);
+  };
+
   const send = async () => {
     if (streamRef.current.controller || !chat || chat.deleted) return;
+    stopSpeaking(); setSpeakingId(null);
     const text = input.trim();
     if (!text) return;
     if (!chatCharacters.length) { notify('This chat has no character to talk to — the character was deleted from your library.', 'error'); return; }
@@ -258,6 +310,9 @@ export default function ChatScreen({ app, chatId }) {
                     {m.synced === false ? <span className="badge warn">Sending…</span> : null}
                     {isFriend && m.sharedSeq ? <span>#{m.sharedSeq}</span> : null}
                     <span className="msg-actions">
+                      {speechSupported() ? <button className="mini-btn" onClick={() => speakMessageText(m.id, text)}>{speakingId === m.id ? '■ Stop' : '🔊 Read'}</button> : null}
+                      <button className="mini-btn" onClick={() => startEdit(m)}>Edit</button>
+                      {!sharedGroupId ? <button className="mini-btn" onClick={() => rewindTo(m)}>Rewind</button> : null}
                       <button className="mini-btn" onClick={() => copyText(text)}>Copy</button>
                       <button className="mini-btn danger" onClick={() => { if (window.confirm('Delete this message from your account? In a shared group it stays visible to friends.')) { store.deleteMessage(m.id); syncSoon(); } }}>Delete</button>
                     </span>
@@ -295,7 +350,11 @@ export default function ChatScreen({ app, chatId }) {
                     {isLast && !streaming ? (
                       <button className="mini-btn" onClick={() => generateReply({ characterId: m.characterId || activeSpeakerId, regenerateMessage: m })}>↻ Regenerate</button>
                     ) : null}
+                    {speechSupported() ? <button className="mini-btn" onClick={() => speakMessageText(m.id, text)}>{speakingId === m.id ? '■ Stop' : '🔊 Read'}</button> : null}
                     <button className="mini-btn" onClick={() => pinMessage(m)}>Pin</button>
+                    <button className="mini-btn" onClick={() => startEdit(m)}>Edit</button>
+                    {!sharedGroupId ? <button className="mini-btn" onClick={() => branchFrom(m)}>Branch</button> : null}
+                    {!sharedGroupId ? <button className="mini-btn" onClick={() => rewindTo(m)}>Rewind</button> : null}
                     <button className="mini-btn" onClick={() => copyText(text)}>Copy</button>
                     <button className="mini-btn danger" onClick={() => { if (window.confirm('Delete this message?')) { store.deleteMessage(m.id); syncSoon(); } }}>Delete</button>
                   </span>
@@ -355,9 +414,9 @@ export default function ChatScreen({ app, chatId }) {
             placeholder={chatCharacters.length ? `Message ${activeSpeaker?.name || 'character'}…` : 'No character to reply'} disabled={!chatCharacters.length}
             aria-label="Message" />
           {streaming ? (
-            <button className="btn send danger" onClick={stopStream}>■ Stop</button>
+            <MwButton variant="outlined" danger className="send" onClick={stopStream}>■ Stop</MwButton>
           ) : (
-            <button className="btn primary send" onClick={send} disabled={!input.trim() || !chatCharacters.length}>Send</button>
+            <MwButton variant="filled" className="send" onClick={send} disabled={!input.trim() || !chatCharacters.length}>Send</MwButton>
           )}
         </div>
         <div className="composer-hint">
@@ -366,6 +425,12 @@ export default function ChatScreen({ app, chatId }) {
         </div>
       </div>
 
+      {editMsg ? (
+        <Modal title="Edit message" onClose={() => setEditMsg(null)}
+          footer={<><MwButton variant="text" onClick={() => setEditMsg(null)}>Cancel</MwButton><MwButton variant="filled" onClick={saveEdit}>Save</MwButton></>}>
+          <MwTextField label="Message text" value={editText} onChange={setEditText} multiline rows={6} autoFocus />
+        </Modal>
+      ) : null}
       {settingsOpen ? <ChatSettingsModal app={app} chat={chat} onClose={() => setSettingsOpen(false)} /> : null}
     </div>
   );

@@ -59,7 +59,7 @@ function translateNode(node) {
   if (node.nodeType !== Node.ELEMENT_NODE) return;
   if (/^(SCRIPT|STYLE|TEXTAREA)$/.test(node.tagName)) return;
   let attrs = attrSrc.get(node);
-  for (const attr of ['placeholder', 'title', 'aria-label', 'alt']) {
+  for (const attr of ['placeholder', 'title', 'aria-label', 'alt', 'label']) {
     if (!node.hasAttribute?.(attr)) continue;
     if (!attrs) { attrs = {}; attrSrc.set(node, attrs); }
     const cur = node.getAttribute(attr);
@@ -97,7 +97,7 @@ function startObserver() {
       else { for (const n of m.addedNodes) { if (n.nodeType === Node.TEXT_NODE) applyAll(n.parentElement || n); else applyAll(n); } }
     }
   });
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title', 'aria-label', 'alt'] });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title', 'aria-label', 'alt', 'label'] });
 }
 
 async function loadDict(setting) {

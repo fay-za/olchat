@@ -2,31 +2,31 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { OLChatClient } from './lib/api.js';
 import { DataStore } from './lib/store.js';
 import { kvGet, kvSet } from './lib/idb.js';
-import { loadAiState, saveAiState as persistAiState, loadPrefs, savePrefs } from './lib/config.js';
+import { loadAiState, saveAiState as persistAiState, loadPrefs, savePrefs, THEMES } from './lib/config.js';
 import { useStoreVersion } from './lib/react.js';
-import { Avatar } from './components/ui.jsx';
+import { Avatar, MwNavigationBar } from './components/ui.jsx';
 import AuthScreen from './screens/AuthScreen.jsx';
+import HomeScreen from './screens/HomeScreen.jsx';
+import CreateScreen from './screens/CreateScreen.jsx';
 import ChatsScreen from './screens/ChatsScreen.jsx';
-import CharactersScreen from './screens/CharactersScreen.jsx';
-import DiscoverScreen from './screens/DiscoverScreen.jsx';
-import FriendsScreen from './screens/FriendsScreen.jsx';
 import SettingsScreen from './screens/SettingsScreen.jsx';
 import ChatScreen from './screens/ChatScreen.jsx';
 
 const TABS = [
+  { id: 'home', label: 'Home', icon: '🏠' },
+  { id: 'create', label: 'Create', icon: '＋' },
   { id: 'chats', label: 'Chats', icon: '💬' },
-  { id: 'characters', label: 'Characters', icon: '🎭' },
-  { id: 'discover', label: 'Discover', icon: '🔍' },
-  { id: 'friends', label: 'Friends', icon: '👥' },
   { id: 'settings', label: 'Settings', icon: '⚙' },
 ];
+
+const initialTab = () => { const h = (globalThis.location?.hash || '').replace(/^#/, ''); return TABS.some((t) => t.id === h) ? h : 'home'; };
 
 export default function App() {
   const [client] = useState(() => new OLChatClient());
   const [store] = useState(() => new DataStore());
   const [me, setMe] = useState(client.user);
   const [ready, setReady] = useState(false);
-  const [tab, setTab] = useState('chats');
+  const [tab, setTab] = useState(initialTab);
   const [activeChatId, setActiveChatId] = useState(null);
   const [toasts, setToasts] = useState([]);
   const [prefs, setPrefs] = useState(loadPrefs);
@@ -42,11 +42,15 @@ export default function App() {
     window.setTimeout(() => setToasts((cur) => cur.filter((t) => t.id !== id)), kind === 'error' ? 6000 : 3200);
   }, []);
 
+  useEffect(() => {
+    try { if (window.location.hash.replace(/^#/, '') !== tab) window.history.replaceState(null, '', `#${tab}`); } catch { /* ignore */ }
+  }, [tab]);
+
   // Auth changes (login, logout, expired refresh token) come from the client.
   useEffect(() => {
     client.onAuthChange = (user) => {
       setMe(user);
-      if (!user) { setReady(false); setActiveChatId(null); setTab('chats'); }
+      if (!user) { setReady(false); setActiveChatId(null); setTab('home'); }
     };
     return () => { client.onAuthChange = null; };
   }, [client]);
@@ -107,20 +111,36 @@ export default function App() {
     return () => { window.clearInterval(id); window.removeEventListener('online', tick); document.removeEventListener('visibilitychange', onVis); };
   }, [store, client, me?.id, ready]);
 
-  // Theme.
+  // Theme + appearance (matches the Android app's built-in theme presets and bubble/text options).
   useEffect(() => {
     const apply = () => {
-      const resolved = prefs.theme === 'auto'
-        ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
-        : prefs.theme;
-      document.documentElement.dataset.theme = resolved;
+      const mq = window.matchMedia('(prefers-color-scheme: light)');
+      const key = prefs.theme === 'system' || prefs.theme === 'auto' ? (mq.matches ? 'light' : 'dark') : prefs.theme;
+      const theme = THEMES[key] || THEMES.dark;
+      const c = theme.colors;
+      const r = document.documentElement;
+      r.dataset.theme = theme.dark ? 'dark' : 'light';
+      r.dataset.avatars = prefs.showAvatars === false ? 'false' : 'true';
+      const set = (name, value) => r.style.setProperty(name, value);
+      set('--bg', c.bg); set('--bg-elev', c.elev); set('--bg-elev2', c.elev2); set('--bg-input', c.input);
+      set('--text', c.text); set('--muted', c.muted); set('--accent', c.accent); set('--accent-strong', c.accentStrong);
+      set('--accent-soft', `color-mix(in srgb, ${c.accent} 18%, transparent)`);
+      set('--user-bubble', c.user); set('--bubble-char', c.char);
+      set('--border', c.border); set('--border-strong', c.borderStrong);
+      set('--danger', c.danger); set('--ok', c.ok); set('--warn', c.warn); set('--on-accent', c.onAccent);
+      set('--bubble-radius', `${prefs.bubbleRadius ?? 18}px`);
+      set('--bubble-opacity', String(prefs.bubbleOpacity ?? 1));
+      set('--chat-font-size', `${prefs.fontSize ?? 16}px`);
+      set('--msg-spacing', `${prefs.messageSpacing ?? 8}px`);
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', c.bg);
     };
     apply();
-    if (prefs.theme !== 'auto') return undefined;
+    if (prefs.theme !== 'system' && prefs.theme !== 'auto') return undefined;
     const mq = window.matchMedia('(prefers-color-scheme: light)');
     mq.addEventListener?.('change', apply);
     return () => mq.removeEventListener?.('change', apply);
-  }, [prefs.theme]);
+  }, [prefs]);
 
   const syncNow = useCallback(async ({ toast = true } = {}) => {
     const res = await store.sync(client, { silent: !toast });
@@ -137,7 +157,7 @@ export default function App() {
 
   const openChat = useCallback((id) => { setActiveChatId(id); }, []);
   const closeChat = useCallback(() => { setActiveChatId(null); }, []);
-  const goTab = useCallback((next) => { setActiveChatId(null); setTab(next); }, []);
+  const goTab = useCallback((next) => { setActiveChatId(null); setTab(next === 'characters' || next === 'discover' || next === 'friends' ? 'home' : next); }, []);
 
   const openChatWithCharacter = useCallback((characterId) => {
     if (!store.get('characters', characterId)) { notify('That character is no longer in your library.', 'error'); return; }
@@ -164,7 +184,7 @@ export default function App() {
 
   const logout = useCallback(async () => {
     await client.logout();
-    setActiveChatId(null); setTab('chats'); setReady(false);
+    setActiveChatId(null); setTab('home'); setReady(false);
   }, [client]);
 
   const app = {
@@ -204,20 +224,15 @@ export default function App() {
             </button>
             <div className="header-user"><Avatar name={me.username} size={28} /><span className="ellipsis header-username">{me.username}</span></div>
           </header>
-          <nav className="tabs" aria-label="Main sections">
-            {TABS.map((t) => (
-              <button key={t.id} className={`tab${tab === t.id ? ' active' : ''}`} onClick={() => setTab(t.id)}>
-                <span aria-hidden="true">{t.icon}</span>{t.label}
-              </button>
-            ))}
-          </nav>
-          <main className={`content${tab === 'settings' || tab === 'characters' ? ' narrow' : ''}`}>
+          <main className={`content${tab === 'settings' || tab === 'create' ? ' narrow' : ''}`}>
+            {tab === 'home' || tab === 'characters' || tab === 'discover' ? <HomeScreen app={app} /> : null}
+            {tab === 'create' ? <CreateScreen app={app} /> : null}
             {tab === 'chats' ? <ChatsScreen app={app} /> : null}
-            {tab === 'characters' ? <CharactersScreen app={app} /> : null}
-            {tab === 'discover' ? <DiscoverScreen app={app} /> : null}
-            {tab === 'friends' ? <FriendsScreen app={app} /> : null}
             {tab === 'settings' ? <SettingsScreen app={app} /> : null}
           </main>
+          <div className="mw-nav-wrap">
+            <MwNavigationBar items={TABS} value={tab === 'characters' || tab === 'discover' || tab === 'friends' ? 'home' : tab} onChange={(id) => { if (id) setTab(id); }} />
+          </div>
         </>
       )}
       <div className="toast-wrap" aria-live="polite">

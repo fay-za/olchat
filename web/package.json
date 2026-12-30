@@ -1,7 +1,7 @@
 {
   "name": "olchat-web",
   "private": true,
-  "version": "0.13.9",
+  "version": "0.14.0",
   "description": "OLChat web client (PWA) — full character chat client for the OLChat server.",
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "test": "node --test test/"
   },
   "dependencies": {
+    "@material/web": "^2.5.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

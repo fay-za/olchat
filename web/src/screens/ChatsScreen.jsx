@@ -76,7 +76,7 @@ export default function ChatsScreen({ app }) {
   );
 }
 
-function NewChatModal({ app, onClose, onNoCharacters }) {
+export function NewChatModal({ app, onClose, onNoCharacters }) {
   const { store, openChat, notify } = app;
   const chars = useMemo(() => store.list('characters').sort((a, b) => (a.name || '').localeCompare(b.name || '')), [store]);
   const [query, setQuery] = useState('');

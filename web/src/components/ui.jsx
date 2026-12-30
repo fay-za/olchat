@@ -1,5 +1,9 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { charAvatar, charInitial } from '../lib/util.js';
+import { MwButton, MwIconButton, MwSwitch, MwTextField, MwChip, MwTabs, MwDialog, MwProgress, MwNavigationBar } from './mw.jsx';
+
+export { MwButton, MwIconButton, MwSwitch, MwTextField, MwChip, MwTabs, MwDialog, MwProgress, MwNavigationBar };
+export const Button = MwButton;
 
 export function Avatar({ character, name, src, size = 40, square = false }) {
   const url = src ?? charAvatar(character);
@@ -16,22 +20,16 @@ export function Avatar({ character, name, src, size = 40, square = false }) {
 }
 
 export function Modal({ title, onClose, children, wide = false, footer = null }) {
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
-      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Dialog'}>
-        <div className="modal-header">
-          <h3>{title}</h3>
-          <button className="btn ghost icon" onClick={onClose} aria-label="Close">✕</button>
-        </div>
-        {children}
-        {footer ? <div className="row between mt" style={{ marginTop: 16 }}>{footer}</div> : null}
-      </div>
-    </div>
+    <MwDialog
+      open
+      wide={wide}
+      onClose={onClose}
+      title={<div className="mw-dialog-head"><span className="mw-dialog-heading">{title}</span><MwIconButton label="Close" onClick={onClose}>✕</MwIconButton></div>}
+      actions={footer || null}
+    >
+      {children}
+    </MwDialog>
   );
 }
 
@@ -47,11 +45,19 @@ export function Field({ label, hint, children }) {
 
 export function Toggle({ checked, onChange, label }) {
   return (
-    <label className="row" style={{ cursor: 'pointer', gap: 8 }}>
-      <input type="checkbox" checked={!!checked} onChange={(e) => onChange?.(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--accent)' }} />
+    <label className="row mw-toggle-row">
+      <MwSwitch checked={!!checked} onChange={onChange} ariaLabel={label} />
       <span className="small">{label}</span>
     </label>
   );
+}
+
+export function SectionTitle({ children }) {
+  return <div className="section-title">{children}</div>;
+}
+
+export function ChipRow({ children, className = '' }) {
+  return <div className={`mw-chip-row ${className}`.trim()}>{children}</div>;
 }
 
 export function Empty({ title, children }) {

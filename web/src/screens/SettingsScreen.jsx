@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
-import { Field, ErrorBox, Banner, Toggle, Avatar } from '../components/ui.jsx';
+import React, { useEffect, useState } from 'react';
+import { Field, ErrorBox, Banner, Toggle, Avatar, MwButton, MwTextField, MwSwitch, MwChip, ChipRow, SectionTitle, Modal } from '../components/ui.jsx';
+import { THEMES, THEME_IDS } from '../lib/config.js';
+import { speechSupported, speechVoices, speakText, stopSpeaking } from '../lib/speech.js';
+import { PersonaModal, ScenarioModal } from './ChatModals.jsx';
+import FriendsScreen from './FriendsScreen.jsx';
 import { WEB_VERSION, PROVIDERS, providerInfo, newAiConfig } from '../lib/config.js';
 import { normalizeServerUrl } from '../lib/api.js';
 import { formatRelative, formatDay } from '../lib/util.js';
@@ -8,7 +12,7 @@ import { WEB_LANGUAGES, loadLanguageSetting, setWebLanguage } from '../lib/i18n.
 
 export default function SettingsScreen({ app }) {
   const version = useStoreVersion(app.store);
-  const { client, store, me, aiState, prefs, notify, logout, syncNow, saveAiState, updatePrefs, changeServer } = app;
+  const { client, store, me, aiState, prefs, notify, logout, syncNow, saveAiState, updatePrefs, changeServer, syncSoon } = app;
   const [serverInput, setServerInput] = useState(client.baseUrl);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -25,6 +29,19 @@ export default function SettingsScreen({ app }) {
   const [formError, setFormError] = useState('');
   const [formBusy, setFormBusy] = useState(false);
   const [lang, setLang] = useState(loadLanguageSetting);
+  const [personaOpen, setPersonaOpen] = useState(false);
+  const [scenarioOpen, setScenarioOpen] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [voices, setVoices] = useState(() => speechVoices());
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => {
+    if (!speechSupported()) return undefined;
+    const refresh = () => setVoices(speechVoices());
+    refresh();
+    window.speechSynthesis.addEventListener?.('voiceschanged', refresh);
+    return () => window.speechSynthesis.removeEventListener?.('voiceschanged', refresh);
+  }, []);
+  const patchPrefs = (patch) => updatePrefs({ ...prefs, ...patch });
 
   void version;
   const pending = store.dirtyCount();
@@ -254,6 +271,68 @@ export default function SettingsScreen({ app }) {
         ) : null}
       </div>
 
+      {/* Appearance */}
+      <div className="card">
+        <div className="card-title">Appearance</div>
+        <div className="small muted mb">Theme presets, bubbles and text match the Android app's appearance settings.</div>
+        <Field label="Theme">
+          <ChipRow>
+            {THEME_IDS.map((id) => <MwChip key={id} label={THEMES[id].label} selected={prefs.theme === id} onClick={() => patchPrefs({ theme: id })} />)}
+          </ChipRow>
+        </Field>
+        <div className="mw-slider-grid">
+          <label className="mw-slider"><span>Bubble corner radius <b>{prefs.bubbleRadius ?? 18} dp</b></span><input type="range" min="0" max="28" step="1" value={prefs.bubbleRadius ?? 18} onChange={(e) => patchPrefs({ bubbleRadius: Number(e.target.value) })} /></label>
+          <label className="mw-slider"><span>Bubble opacity <b>{Math.round((prefs.bubbleOpacity ?? 1) * 100)}%</b></span><input type="range" min="0.3" max="1" step="0.05" value={prefs.bubbleOpacity ?? 1} onChange={(e) => patchPrefs({ bubbleOpacity: Number(e.target.value) })} /></label>
+          <label className="mw-slider"><span>Font size <b>{prefs.fontSize ?? 16} sp</b></span><input type="range" min="12" max="24" step="1" value={prefs.fontSize ?? 16} onChange={(e) => patchPrefs({ fontSize: Number(e.target.value) })} /></label>
+          <label className="mw-slider"><span>Message spacing <b>{prefs.messageSpacing ?? 8} dp</b></span><input type="range" min="0" max="24" step="1" value={prefs.messageSpacing ?? 8} onChange={(e) => patchPrefs({ messageSpacing: Number(e.target.value) })} /></label>
+        </div>
+        <label className="row mw-toggle-row"><MwSwitch checked={prefs.showAvatars !== false} onChange={(v) => patchPrefs({ showAvatars: v })} ariaLabel="Show avatars in chat" /><span className="small">Show avatars in chat</span></label>
+        <div className="tiny muted mt">Every change is saved in this browser and applied immediately.</div>
+      </div>
+
+      {/* Voice / read aloud */}
+      <div className="card">
+        <div className="card-title">Voice (read aloud)</div>
+        <div className="small muted mb">Uses your browser's built-in speech synthesis (free, no API key) like the app's Android built-in TTS. Playback pauses when you close the chat.</div>
+        {!speechSupported() ? <div className="small muted">This browser does not support speech synthesis.</div> : (
+          <>
+            <label className="row mw-toggle-row"><MwSwitch checked={!!prefs.autoSpeak} onChange={(v) => patchPrefs({ autoSpeak: v })} ariaLabel="Auto-speak new replies" /><span className="small">Auto-speak new replies</span></label>
+            <label className="row mw-toggle-row"><MwSwitch checked={!!prefs.speechReadActions} onChange={(v) => patchPrefs({ speechReadActions: v })} ariaLabel="Also read actions" /><span className="small">Also read actions (otherwise only quoted dialogue is spoken)</span></label>
+            <Field label="Voice" hint={voices.length ? 'Voices come from your browser and operating system.' : 'No voices reported yet — the browser uses its default voice.'}>
+              <select className="input" value={prefs.speechVoice || ''} onChange={(e) => patchPrefs({ speechVoice: e.target.value })}>
+                <option value="">Browser default voice</option>
+                {voices.map((v) => <option key={v.voiceURI || v.name} value={v.voiceURI || v.name}>{v.name} ({v.lang})</option>)}
+              </select>
+            </Field>
+            <div className="mw-slider-grid">
+              <label className="mw-slider"><span>Speaking rate <b>{(prefs.speechRate ?? 1).toFixed(2)}</b></span><input type="range" min="0.5" max="2" step="0.05" value={prefs.speechRate ?? 1} onChange={(e) => patchPrefs({ speechRate: Number(e.target.value) })} /></label>
+              <label className="mw-slider"><span>Pitch <b>{(prefs.speechPitch ?? 1).toFixed(2)}</b></span><input type="range" min="0.5" max="2" step="0.05" value={prefs.speechPitch ?? 1} onChange={(e) => patchPrefs({ speechPitch: Number(e.target.value) })} /></label>
+            </div>
+            <div className="row wrap mt">
+              <MwButton variant="tonal" onClick={() => { stopSpeaking(); const ok = speakText('"Hello! This is how I sound in this chat."', prefs, { readActions: true, onStart: () => setSpeaking(true), onEnd: () => setSpeaking(false), onError: (e) => { setSpeaking(false); setError(e); } }); if (!ok) setSpeaking(false); }}>Test voice</MwButton>
+              <MwButton variant="outlined" onClick={() => { stopSpeaking(); setSpeaking(false); }} disabled={!speaking}>Stop</MwButton>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Characters (personas & scenarios) */}
+      <div className="card">
+        <div className="card-title">Characters</div>
+        <div className="small muted mb">Personas describe you in chats; scenarios are ordered story beats a character can follow.</div>
+        <div className="row wrap">
+          <MwButton variant="tonal" onClick={() => setPersonaOpen(true)}>Manage personas</MwButton>
+          <MwButton variant="tonal" onClick={() => setScenarioOpen(true)}>Manage scenarios</MwButton>
+        </div>
+      </div>
+
+      {/* Friends */}
+      <div className="card">
+        <div className="card-title">Friends</div>
+        <div className="small muted mb">Mutual friends, requests, shared group invites and shared groups.</div>
+        <MwButton variant="tonal" onClick={() => setFriendsOpen(true)}>Open friends</MwButton>
+      </div>
+
       {/* Preferences */}
       <div className="card">
         <div className="card-title">Preferences</div>
@@ -262,12 +341,7 @@ export default function SettingsScreen({ app }) {
             {WEB_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
           </select>
         </Field>
-        <Field label="Theme">
-          <select className="input" value={prefs.theme} onChange={(e) => updatePrefs({ ...prefs, theme: e.target.value })}>
-            <option value="dark">Dark</option><option value="light">Light</option><option value="auto">Match system</option>
-          </select>
-        </Field>
-        <Toggle checked={prefs.formatRule} onChange={(v) => updatePrefs({ ...prefs, formatRule: v })} label="Message format rule (actions in *asterisks*, speech in “quotes”)" />
+        <label className="row mw-toggle-row"><MwSwitch checked={prefs.formatRule !== false} onChange={(v) => patchPrefs({ formatRule: v })} ariaLabel="Message format rule" /><span className="small">Message format rule (actions in *asterisks*, speech in “quotes”)</span></label>
         <div className="tiny muted mt">Same meaning as the Android setting; a character can override it on its card.</div>
       </div>
 
@@ -282,6 +356,9 @@ export default function SettingsScreen({ app }) {
         </div>
         <div className="small muted mt">Install as an app: use your browser's “Add to Home screen” / “Install app” option. The app shell opens offline; data syncs when you are back online.</div>
       </div>
+      {personaOpen ? <PersonaModal app={app} onClose={() => setPersonaOpen(false)} /> : null}
+      {scenarioOpen ? <ScenarioModal app={app} onClose={() => setScenarioOpen(false)} /> : null}
+      {friendsOpen ? <Modal title="Friends" onClose={() => setFriendsOpen(false)} wide><FriendsScreen app={app} /></Modal> : null}
     </div>
   );
 }

@@ -35,9 +35,13 @@ cooldowns or waiting rooms.
   prompts on launch ("Update available — download & install"), downloads the release APK, checks that it is OLChat
   signed by the same key and newer than the installed app, then opens Android's package installer (Settings →
   Updates has the same flow).
-- Web version (installable PWA) served by your OLChat server at `https://YOUR-DOMAIN/olchat/`: sign in with the same
-  account, chat with streaming replies, manage characters/personas/scenarios, Discover, friends and shared group chats.
-  AI calls go through a small server-side proxy using your own provider key (kept only in the browser).
+- Web version (installable PWA built with Material Web components) served by your OLChat server at
+  `https://YOUR-DOMAIN/olchat/`: same bottom navigation as the app (Home with Characters/Favorites/Discover tabs,
+  Create, Chats, Settings), Material 3 dialogs/fields/switches/chips/tabs, character editor with Character Card V2
+  JSON/PNG import and JSON/PNG card export, app theme presets and bubble/text appearance controls, browser
+  read-aloud (auto-speak, voice, rate, pitch) and chat message edit/rewind/branch/regenerate/read-aloud actions,
+  plus personas, scenarios, pinned memories, friends, shared group chats and AI providers. AI calls go through the
+  server-side proxy using your own provider key (kept only in the browser).
 
 See [SETUP.md](SETUP.md) for step-by-step build, Ollama, cloud provider and troubleshooting instructions.
 Developer notes (commands, toolchain, architecture decisions, test inventory) are in [NOTES.md](NOTES.md).
