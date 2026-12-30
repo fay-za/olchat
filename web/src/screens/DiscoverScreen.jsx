@@ -57,8 +57,10 @@ export default function DiscoverScreen({ app }) {
 
   const clearSearch = () => { setQuery(''); setSubmittedQuery(''); setResults([]); setError(''); };
 
+  // A published character linked to one of your local characters (own published copy: serverId on a LOCAL copy;
+  // phone-imported copy: serverId on a SERVER copy; web-imported copy: sourceId) opens that local copy instead.
   const localForRemote = (remote) => store.list('characters').find((c) =>
-    c.id === remote.id || c.card?.local?.sourceId === remote.id || (c.card?.local?.serverId === remote.id && c.card?.local?.sourceType !== 'LOCAL'));
+    c.id === remote.id || c.card?.local?.sourceId === remote.id || c.card?.local?.serverId === remote.id);
 
   const openCharacter = (remote) => setSelected(remote);
 
@@ -87,7 +89,7 @@ export default function DiscoverScreen({ app }) {
       <div className="row between wrap mb">
         <div>
           <h2>Discover</h2>
-          <div className="small muted">Public characters from the community. Your own published characters are hidden here — manage them in Characters.</div>
+          <div className="small muted">Public characters from the community. Your own published characters appear here too — opening one uses your local copy.</div>
         </div>
       </div>
 
@@ -198,7 +200,7 @@ function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCrea
 
   const importCopy = () => {
     const local = store.importRemoteCharacter(detail);
-    setNotice(`Saved “${local.name}” to your library.`);
+    setNotice(existing ? `“${local.name}” is already in your library — using that local copy.` : `Saved “${local.name}” to your library.`);
     return local;
   };
 
@@ -239,6 +241,7 @@ function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCrea
           <div className="row wrap" style={{ gap: 6 }}>
             <h2>{detail.name}</h2>
             {existing ? <span className="badge ok">In your library</span> : null}
+            {detail.creatorId && detail.creatorId === me?.id ? <span className="badge accent">Your published character</span> : null}
           </div>
           {detail.tagline ? <div className="muted small">{detail.tagline}</div> : null}
           <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
@@ -249,6 +252,9 @@ function CharacterDetailModal({ app, remote, localForRemote, onClose, onOpenCrea
         </div>
       </div>
 
+      {detail.creatorId && detail.creatorId === me?.id ? (
+        <div className="small muted mb">This is your published copy. Chat and Save to library use your local character, not a duplicate.</div>
+      ) : null}
       <div className="row wrap">
         <button className="btn primary" onClick={startChat} disabled={busy}>{busy ? 'Opening…' : 'Chat'}</button>
         <button className="btn" onClick={importCopy} disabled={!!existing}>{existing ? 'Saved in library' : 'Save to library'}</button>

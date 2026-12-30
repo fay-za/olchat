@@ -288,6 +288,12 @@ test('DataStore CRUD, greetings, latest chat, alternates, memories and sync with
   assert.notEqual(copy.id, 'r1'); assert.equal(copy.visibility, 'private'); assert.equal(copy.card.local.sourceId, 'r1');
   assert.equal(store.importRemoteCharacter(remote).id, copy.id);
   assert.equal(store.chats().length, 1);
+  // own published character: the local library copy linked by card.local.serverId is reused (no duplicate import),
+  // and Discover's localForRemote matches it by serverId even though its sourceType is LOCAL.
+  const ownLocal = store.updateCharacter(mira.id, { serverId: 'pub-own-1' });
+  const ownRemote = { id: 'pub-own-1', name: 'Mira II', visibility: 'public', tags: ['fantasy'], creatorName: 'alice' };
+  assert.equal(store.importRemoteCharacter(ownRemote).id, ownLocal.id);
+  assert.equal(store.list('characters').length, 2); // mira + imported Theo copy: no duplicate row for own published copy
 
   // scenario state
   const sc = store.createScenario({ title: 'Quest', description: 'Find it', milestones: [{ title: 'Start', whatMustHappen: 'Begin' }, { title: 'End', whatMustHappen: 'Finish' }] });

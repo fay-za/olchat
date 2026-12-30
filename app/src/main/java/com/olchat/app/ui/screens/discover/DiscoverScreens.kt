@@ -90,7 +90,7 @@ data class DiscoverUi(
     val loading: Boolean = false,
     val error: String? = null,
     val signedIn: Boolean = false,
-    /** Signed-in user id: their own published characters are hidden from Discover (they keep the local copies). */
+    /** Signed-in user id (used for comment deletion, follow button and the "your published character" hint). */
     val meId: String? = null,
 )
 
@@ -123,10 +123,9 @@ class DiscoverViewModel @Inject constructor(private val api: ServerApi) : ViewMo
             runCatching { api.searchCharacters(q = s.query.trim(), category = s.category, sort = s.sort, page = page, pageSize = 20) }
                 .onSuccess { res ->
                     val cur = _ui.value
-                    // Never list your own published copies — the public version is for everyone else.
-                    val visible = res.items.filter { c -> cur.meId == null || c.creatorId != cur.meId }
+                    // Your own published characters are listed too; opening one uses your local copy (no duplicate import).
                     _ui.value = cur.copy(
-                        items = if (reset) visible else cur.items + visible, page = page, hasMore = res.hasMore, total = res.total, loading = false, error = null,
+                        items = if (reset) res.items else cur.items + res.items, page = page, hasMore = res.hasMore, total = res.total, loading = false, error = null,
                     )
                 }
                 .onFailure { e -> _ui.value = _ui.value.copy(loading = false, error = friendly(e)) }
@@ -361,7 +360,10 @@ fun DiscoverCharacterScreen(onBack: () -> Unit, onOpenCreator: (String) -> Unit,
                     Text(if (ui.following) "Following ${ch.creatorName} — tap to unfollow" else "Follow ${ch.creatorName}")
                 }
             }
-            HelpLine("“Chat with” saves a private copy in your library and opens a chat. “Add to library” only saves it. The original stays linked to its creator on the server.")
+            HelpLine(
+                if (ch.creatorId != null && ch.creatorId == ui.meId) "This is your published character. “Chat with” and “Add to library” use your local copy in your library instead of importing a duplicate."
+                else "“Chat with” saves a private copy in your library and opens a chat. “Add to library” only saves it. The original stays linked to its creator on the server.",
+            )
             if (ch.description.isNotBlank()) DiscoverSection("About", ch.description)
             if (ch.personality.isNotBlank()) DiscoverSection("Personality", ch.personality)
             if (ch.scenarioText.isNotBlank()) DiscoverSection("Scenario / setting", ch.scenarioText)

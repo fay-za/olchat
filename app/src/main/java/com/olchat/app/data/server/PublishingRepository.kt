@@ -40,9 +40,17 @@ class PublishingRepository @Inject constructor(
         characters.setServerId(character.id, null)
     }
 
-    /** Returns the local copy of a server character, importing it first if needed. */
+    /**
+     * Returns the local copy of a server character, importing it first if needed.
+     * A character you published yourself is linked to its public copy via [CharacterEntity.serverId] (source type
+     * LOCAL): that local copy is returned instead of importing a duplicate. Previously imported copies
+     * (source type SERVER) are reused too.
+     */
     suspend fun importToLibrary(remote: RemoteCharacter): CharacterEntity {
-        db.characters().getAll().firstOrNull { it.serverId == remote.id && !it.deleted && it.sourceType == CharacterSourceType.SERVER }?.let { return it }
+        val all = db.characters().getAll()
+        // Prefer your own local character over an imported copy if both somehow point at the same public character.
+        all.firstOrNull { it.serverId == remote.id && !it.deleted && it.sourceType != CharacterSourceType.SERVER }?.let { return it }
+        all.firstOrNull { it.serverId == remote.id && !it.deleted }?.let { return it }
         val now = clock.now()
         val avatarPath = remote.card?.avatarData?.let { AvatarData.bytesFrom(it) }?.let { files.saveAvatarBytes(it) }
         val copy = CharacterEntity(

@@ -14,7 +14,8 @@ cooldowns or waiting rooms.
 - Optional free account on your own OLChat server (`server/`): cloud sync of your characters and chats between
   devices (newest edit wins), plus publishing characters to a public directory.
 - Discovery: browse and search public characters (new, trending, featured, recommended, categories), like,
-  comment, follow creators, and chat with any character as a private local copy.
+  comment, follow creators, and chat with any character as a private local copy. Your own published characters
+  appear in Discover too; opening or chatting with them uses your local library copy instead of a duplicate import.
 - Group chats: several characters in one conversation; they take turns or answer `@Name` mentions.
 - Hands-free voice calls: replies are read aloud, the mic listens, and you can type instead at any time.
 - Update notice: checks the latest GitHub release on start, shows a dismissible banner with a link to it, and offers a manual check under Settings → General → Updates.
@@ -46,6 +47,6 @@ npm run dev       # Vite dev server; proxies /olchat-api to http://127.0.0.1:878
 ```
 
 Status: milestones 1–11 plus the 0.12.x releases (friends, shared group chats, swipe animation, update notice, publish
-recovery) are implemented on `main` (Android version 0.13.1; the web client and AI proxy shipped in 0.13.0, 0.13.1 relaxes the message format rule and improves chat auto-scroll). The self-hosted server lives in
+recovery) are implemented on `main` (Android version 0.13.2; the web client and AI proxy shipped in 0.13.0, 0.13.1 relaxed the message format rule and improved chat auto-scroll, 0.13.2 shows your own published characters in Discover pointing to your local copy). The self-hosted server lives in
 [server/](server/README.md) (Node.js + Fastify + MySQL) and now also serves the web client and its AI proxy. OLChat is
 free: no paywalls, subscriptions, message limits, cooldowns or waiting rooms anywhere in the app, web client or server.
